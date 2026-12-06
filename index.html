@@ -1084,9 +1084,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 }
 
 .cal-month-view {
+  width: 100%;
   min-width: 0;
   max-width: 600px;
   padding-right: 40px;
+  overflow: hidden;
 }
 
 .cal-nav {
@@ -1105,7 +1107,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 
 .cal-weekdays {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
   margin-top: 18px;
 }
@@ -1118,9 +1120,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 
 .cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
   margin-top: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cal-day {
@@ -1130,7 +1134,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   align-items: center;
   justify-content: center;
   gap: 4px;
+  width: 100%;
+  min-width: 0;
   aspect-ratio: 1 / 1;
+  -webkit-appearance: none;
+  appearance: none;
   border-radius: var(--radius-control);
   font-size: 13px;
   color: var(--ink);
@@ -4439,6 +4447,21 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       const remove = event.target.closest('[data-delete-todo]');
       if (remove) handleDeleteTodo(remove);
     });
+
+    // 日历使用正方形网格；容器宽度变化时重绘，避免个别浏览器残留旧的固有尺寸
+    if (typeof ResizeObserver === 'function') {
+      const calMonthView = document.querySelector('.cal-month-view');
+      let calWidth = 0;
+      if (calMonthView) {
+        const calObserver = new ResizeObserver(function (entries) {
+          const width = Math.round(entries[0].contentRect.width);
+          if (width === calWidth) return;
+          calWidth = width;
+          renderCalendar();
+        });
+        calObserver.observe(calMonthView);
+      }
+    }
 
     // 页面回到前台时立即校准实时状态
     document.addEventListener('visibilitychange', function () {
