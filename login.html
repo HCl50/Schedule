@@ -338,6 +338,16 @@
     });
   }
 
+  /** 进入应用；标记来源，让首页播放一次入场动画 */
+  function enterApp(replace) {
+    try { sessionStorage.setItem('schedule.enter', '1'); } catch (error) { /* 忽略 */ }
+    if (replace) {
+      window.location.replace('index.html');
+    } else {
+      window.location.href = 'index.html';
+    }
+  }
+
   /** 设置壁纸背景与莫奈主色 */
   function applyWallpaper(data) {
     if (!data || !data.url) return;
@@ -436,7 +446,7 @@
 
     setBusy(loginSubmit, true, '登录中…');
     apiRequest('login', { method: 'POST', body: { username: username, password: password } })
-      .then(function () { window.location.href = 'index.html'; })
+      .then(function () { enterApp(false); })
       .catch(function (error) {
         loginError.textContent = error.message;
         setBusy(loginSubmit, false);
@@ -457,7 +467,7 @@
 
     setBusy(registerSubmit, true, '注册中…');
     apiRequest('register', { method: 'POST', body: { username: username, password: password } })
-      .then(function () { window.location.href = 'index.html'; })
+      .then(function () { enterApp(false); })
       .catch(function (error) {
         registerError.textContent = error.message;
         setBusy(registerSubmit, false);
@@ -512,7 +522,7 @@
         });
       })
       .then(function () {
-        window.location.href = 'index.html';
+        enterApp(false);
       })
       .catch(function (error) {
         loginError.textContent = friendlyPasskeyError(error);
@@ -523,7 +533,7 @@
   // 已登录则直接进入应用；同时加载必应壁纸
   apiRequest('session').then(function (user) {
     if (user) {
-      window.location.replace('index.html');
+      enterApp(true);
       return;
     }
     return apiRequest('getWallpaper').then(applyWallpaper).catch(function () {});

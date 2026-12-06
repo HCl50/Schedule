@@ -409,6 +409,16 @@ body.is-ready .reveal { opacity: 1; transform: none; }
 body.is-ready .reveal--2 { transition-delay: 50ms; }
 body.is-ready .reveal--3 { transition-delay: 100ms; }
 body.is-ready .reveal--4 { transition-delay: 150ms; }
+body.is-ready .reveal--5 { transition-delay: 200ms; }
+
+/* 从登录页进入时的整页入场 */
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(16px) scale(0.992); }
+  to { opacity: 1; transform: none; }
+}
+html.enter-from-login .page {
+  animation: page-enter 780ms var(--ease-emphasized) both;
+}
 
 /* =============================================================
    顶栏
@@ -1093,6 +1103,130 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 
 .todo-side .add-form { margin-top: 16px; flex-wrap: nowrap; }
 .todo-panel .todo-list { margin-top: 0; }
+
+/* =============================================================
+   每日一签
+   ============================================================= */
+.fortune-panel { margin-top: 20px; }
+
+.fortune-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 168px;
+  margin-top: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--tint);
+}
+
+.fortune-btn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 96px;
+  height: 96px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease),
+              background-color var(--dur) var(--ease);
+  animation: fortune-breathe 3.6s var(--ease-standard) infinite;
+}
+.fortune-btn::before {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 50%;
+  opacity: 0.7;
+}
+.fortune-btn:hover { border-color: var(--primary); }
+.fortune-btn:disabled { animation: none; opacity: 0.65; }
+.fortune-btn.is-holding {
+  animation: fortune-shake 140ms linear infinite;
+  border-color: var(--primary);
+}
+.fortune-btn.is-holding::before {
+  border-color: var(--primary);
+  animation: fortune-spin 1.6s linear infinite;
+}
+
+.fortune-btn-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.fortune-result {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 24px;
+  opacity: 0;
+  transform: scale(0.55);
+  transition: opacity 420ms var(--ease-standard),
+              transform 560ms cubic-bezier(0.18, 1.4, 0.32, 1);
+}
+.fortune-result::before {
+  content: "";
+  position: absolute;
+  width: 132px;
+  height: 132px;
+  border: 1px dashed var(--primary);
+  border-radius: 50%;
+  opacity: 0.32;
+  animation: fortune-spin 18s linear infinite;
+}
+.fortune-result.is-revealed { opacity: 1; transform: none; }
+.fortune-result[data-fortune="鸿运"] .fortune-word { letter-spacing: 0.2em; }
+.fortune-result[data-fortune="鸿运"]::before { opacity: 0.5; }
+
+.fortune-word {
+  position: relative;
+  font-size: 46px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.12em;
+  color: var(--primary);
+}
+.fortune-note {
+  position: relative;
+  font-size: 13px;
+  color: var(--ink-3);
+  letter-spacing: 0.08em;
+}
+
+@keyframes fortune-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.025); }
+}
+@keyframes fortune-shake {
+  0%, 100% { transform: translate(0, 0) rotate(0); }
+  20% { transform: translate(-2px, 1px) rotate(-2deg); }
+  40% { transform: translate(2px, -1px) rotate(2deg); }
+  60% { transform: translate(-2px, -1px) rotate(-1.5deg); }
+  80% { transform: translate(2px, 1px) rotate(1.5deg); }
+}
+@keyframes fortune-spin {
+  from { transform: rotate(0); }
+  to { transform: rotate(360deg); }
+}
 
 /* =============================================================
    日历
@@ -2133,6 +2267,15 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   border-color: var(--glass-line);
 }
 
+[data-wallpaper="on"] .fortune-stage {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--glass-line);
+}
+[data-wallpaper="on"] .fortune-btn {
+  background: var(--glass-bg);
+  border-color: var(--glass-line);
+}
+
 [data-wallpaper="on"] .settings-bar {
   background: transparent;
   border-bottom-color: var(--glass-line);
@@ -2157,6 +2300,43 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 /* =============================================================
    响应式
    ============================================================= */
+/* 大屏：主状态在右、待办在左，两张卡片并列 */
+@media (min-width: 821px) {
+  .home-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    gap: 20px;
+    align-items: stretch;
+  }
+  .home-hero { display: contents; }
+  .home-top .app-bar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-bottom: 0;
+  }
+  .home-top .now {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .home-top .todo-panel {
+    grid-column: 1;
+    grid-row: 2;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-top: 0;
+  }
+  .home-top .fortune-panel {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-top: 0;
+  }
+}
+
+@media (min-width: 821px) and (max-width: 1024px) {
+  .home-top .now-body { flex-direction: column; align-items: flex-start; gap: 16px; }
+  .home-top .now-count { flex-direction: row; align-items: flex-end; gap: 8px; }
+}
+
 @media (max-width: 900px) {
   .todo-panel { grid-template-columns: 1fr; gap: 24px; }
   .cal-layout { grid-template-columns: 1fr; }
@@ -2242,6 +2422,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     var useDark = savedMode === 'dark' || (savedMode === 'system' && prefersDark);
     document.documentElement.setAttribute('data-mode', useDark ? 'dark' : 'light');
   } catch (error) { /* 隐私模式下忽略 */ }
+
+  // 由登录页进入时播放一次整页入场动画
+  try {
+    if (sessionStorage.getItem('schedule.enter') === '1') {
+      sessionStorage.removeItem('schedule.enter');
+      document.documentElement.classList.add('enter-from-login');
+    }
+  } catch (error) { /* 隐私模式下忽略 */ }
   
   function refresh(){
       window.location.href='';
@@ -2250,6 +2438,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 </head>
 <body>
 <div class="page">
+
+  <!-- 数据加载失败时的提示 -->
+  <div class="banner" id="errorBanner" hidden>
+    <span id="errorText">数据加载失败</span>
+    <button class="btn btn-compact" type="button" id="errorRetry">重试</button>
+  </div>
+
+  <div class="home-top">
 
   <div class="home-hero">
 
@@ -2274,12 +2470,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       </button>
     </div>
   </header>
-
-  <!-- 数据加载失败时的提示 -->
-  <div class="banner" id="errorBanner" hidden>
-    <span id="errorText">数据加载失败</span>
-    <button class="btn btn-compact" type="button" id="errorRetry">重试</button>
-  </div>
 
   <!-- ========== 实时状态 ========== -->
   <section class="now panel reveal" id="nowPanel" aria-labelledby="nowSubject">
@@ -2344,8 +2534,30 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     <ul class="todo-list" id="todoList"></ul>
   </section>
 
+  <!-- ========== 每日一签 ========== -->
+  <section class="fortune-panel panel reveal reveal--3" aria-labelledby="fortuneTitle">
+    <div class="section-head">
+      <div>
+        <h2 id="fortuneTitle">今日一签</h2>
+        <p class="section-meta" id="fortuneMeta">长按下方按钮，抽取今天的签文</p>
+      </div>
+    </div>
+    <div class="fortune-stage" id="fortuneStage">
+      <div class="fortune-result" id="fortuneResult" aria-live="polite" hidden>
+        <span class="fortune-word" id="fortuneWord">—</span>
+        <span class="fortune-note" id="fortuneNote"></span>
+      </div>
+      <button class="fortune-btn" type="button" id="fortuneBtn" aria-label="长按抽签，每天一次">
+        <span class="fortune-btn-dot" aria-hidden="true"></span>
+        <span class="fortune-btn-text">长按抽签</span>
+      </button>
+    </div>
+  </section>
+
+  </div>
+
   <!-- ========== 完整周课程表 ========== -->
-  <section class="week panel reveal reveal--3" aria-labelledby="weekTitle">
+  <section class="week panel reveal reveal--4" aria-labelledby="weekTitle">
     <div class="section-head">
       <div>
         <h2 id="weekTitle">本周课程表</h2>
@@ -2362,7 +2574,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   </section>
 
   <!-- ========== 日历 ========== -->
-  <section class="calendar-panel panel reveal reveal--4" aria-labelledby="calTitle">
+  <section class="calendar-panel panel reveal reveal--5" aria-labelledby="calTitle">
     <div class="section-head">
       <div>
         <h2 id="calTitle">日历</h2>
@@ -2650,9 +2862,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           <div class="settings-card">
             <div class="settings-card-head">
               <div class="settings-card-title">当前版本</div>
-              <div class="settings-card-desc">V1.0.3</div>
+              <div class="settings-card-desc">V1.0.4</div>
             </div>
             <p class="settings-hint">更新日志：</p>
+            <p class="settings-hint">V1.0.4</p>
+            <p class="settings-hint">新增「今日一签」，每个账号每天可长按抽签一次，结果由服务器生成</p>
+            <p class="settings-hint">大屏设备上主状态卡片与待办卡片并列，主状态居右、待办居左</p>
+            <p class="settings-hint">收藏当前壁纸按钮保持描边，取消收藏时切换为填充样式</p>
+            <p class="settings-hint">从登录页进入首页时增加入场动画；更新日志支持展开更早内容</p>
             <p class="settings-hint">V1.0.3：修复了已知问题</p>
             <p class="settings-hint">V1.0.2</p>
             <p class="settings-hint">新增 Apple 通行密钥（WebAuthn）登录，可在「账户与安全」中添加或删除通行密钥</p>
@@ -2828,7 +3045,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       wallpaperSelected: '',
       showSeconds: false,
       poems: [],
-      poem: { date: '', text: '' }
+      poem: { date: '', text: '' },
+      fortune: { date: '', result: '' },
+      today: ''
     },
     wallpaper: null,                          // wallpaper.php 生成的每日壁纸与配色
     preview: null,                            // 节次轨道的预览状态 { rowIndex, start, end }
@@ -2893,6 +3112,13 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     todoForm: document.getElementById('todoForm'),
     todoInput: document.getElementById('todoInput'),
     todoList: document.getElementById('todoList'),
+
+    fortuneMeta: document.getElementById('fortuneMeta'),
+    fortuneStage: document.getElementById('fortuneStage'),
+    fortuneResult: document.getElementById('fortuneResult'),
+    fortuneWord: document.getElementById('fortuneWord'),
+    fortuneNote: document.getElementById('fortuneNote'),
+    fortuneBtn: document.getElementById('fortuneBtn'),
 
     sheetBackdrop: document.getElementById('sheetBackdrop'),
     sheetKicker: document.getElementById('sheetKicker'),
@@ -4259,6 +4485,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       el.wallpaperPreviewScene.textContent = '尚未生成壁纸';
       el.wallpaperPreviewMeta.textContent = '运行 wallpaper.php 后即可显示每日壁纸。';
       el.favoriteWallpaperBtn.textContent = '收藏当前壁纸';
+      el.favoriteWallpaperBtn.classList.remove('btn-primary');
       el.favoriteWallpaperBtn.disabled = true;
       return;
     }
@@ -4274,6 +4501,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 
     const favorite = isFavoriteWallpaper(data.id);
     el.favoriteWallpaperBtn.textContent = favorite ? '取消收藏当前壁纸' : '收藏当前壁纸';
+    el.favoriteWallpaperBtn.classList.toggle('btn-primary', favorite);
     el.favoriteWallpaperBtn.disabled = false;
   }
 
@@ -4561,6 +4789,13 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       ? { date: source.poem.date, text: source.poem.text }
       : { date: '', text: '' };
 
+    const fortune = (source.fortune && typeof source.fortune === 'object' &&
+      typeof source.fortune.date === 'string' && typeof source.fortune.result === 'string')
+      ? { date: source.fortune.date, result: source.fortune.result }
+      : { date: '', result: '' };
+
+    const today = typeof source.today === 'string' ? source.today : '';
+
     return {
       name: name,
       theme: theme,
@@ -4570,7 +4805,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       wallpaperSelected: wallpaperSelected,
       showSeconds: showSeconds,
       poems: poems,
-      poem: poem
+      poem: poem,
+      fortune: fortune,
+      today: today
     };
   }
 
@@ -4585,6 +4822,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       applyColorMode(state.profile.colorMode, true);
       renderGreeting(new Date());
       ensureDailyPoem();
+      renderFortune(false);
       syncSettingsForm();
 
       // 无论壁纸是否开启都读取一次，便于设置页展示预览与收藏状态
@@ -4621,6 +4859,110 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 
     apiRequest('saveProfile', { method: 'POST', body: { poem: state.profile.poem } })
       .catch(function () { /* 写入失败时保留本地展示 */ });
+  }
+
+  // 每日一签：签文说明与长按时长
+  const FORTUNE_NOTES = {
+    '鸿运': '鸿运当头，所愿皆成',
+    '大吉': '大吉大利，万事胜意',
+    '吉': '顺遂无虞，皆得所愿',
+    '小吉': '小有欢喜，亦有收获',
+    '顺': '诸事顺遂，安稳如常',
+    '平': '平平安安，亦是圆满'
+  };
+  const FORTUNE_HOLD_MS = 900;
+  let fortuneHoldTimer = null;
+  let fortuneHolding = false;
+  let fortuneBusy = false;
+
+  /** 渲染今日签文；animate 为 true 时播放缩放弹出 */
+  function renderFortune(animate) {
+    if (!el.fortuneBtn) return;
+    const today = state.profile.today || toDateKey(new Date());
+    const fortune = state.profile.fortune;
+    const drawn = fortune.date === today && fortune.result !== '';
+
+    if (drawn) {
+      el.fortuneWord.textContent = fortune.result;
+      el.fortuneNote.textContent = FORTUNE_NOTES[fortune.result] || '今日已抽签';
+      el.fortuneResult.dataset.fortune = fortune.result;
+      el.fortuneResult.hidden = false;
+      el.fortuneBtn.hidden = true;
+      el.fortuneBtn.disabled = true;
+      el.fortuneMeta.textContent = '今日已抽签，明日再来';
+      if (animate) {
+        el.fortuneResult.classList.remove('is-revealed');
+        window.requestAnimationFrame(function () {
+          el.fortuneResult.classList.add('is-revealed');
+        });
+      } else {
+        el.fortuneResult.classList.add('is-revealed');
+      }
+      return;
+    }
+
+    el.fortuneResult.hidden = true;
+    el.fortuneResult.classList.remove('is-revealed');
+    el.fortuneBtn.hidden = false;
+    el.fortuneBtn.disabled = false;
+    el.fortuneBtn.classList.remove('is-holding');
+    el.fortuneMeta.textContent = '长按下方按钮，抽取今天的签文';
+  }
+
+  /** 按住抽签按钮：开始计时并播放抖动 */
+  function beginFortuneHold(event) {
+    if (fortuneBusy || fortuneHolding || el.fortuneBtn.hidden) return;
+    if (event.type === 'keydown') {
+      if (event.repeat || (event.key !== ' ' && event.key !== 'Enter')) return;
+      event.preventDefault();
+    } else if (typeof event.button === 'number' && event.button !== 0) {
+      return;
+    }
+
+    fortuneHolding = true;
+    el.fortuneBtn.classList.add('is-holding');
+    el.fortuneMeta.textContent = '保持按住，松手前完成抽签…';
+    if (typeof el.fortuneBtn.setPointerCapture === 'function' && typeof event.pointerId === 'number') {
+      try { el.fortuneBtn.setPointerCapture(event.pointerId); } catch (error) { /* 忽略 */ }
+    }
+    fortuneHoldTimer = window.setTimeout(completeFortuneDraw, FORTUNE_HOLD_MS);
+  }
+
+  function cancelFortuneHold() {
+    if (!fortuneHolding) return;
+    fortuneHolding = false;
+    window.clearTimeout(fortuneHoldTimer);
+    fortuneHoldTimer = null;
+    el.fortuneBtn.classList.remove('is-holding');
+    if (!fortuneBusy) el.fortuneMeta.textContent = '长按下方按钮，抽取今天的签文';
+  }
+
+  async function completeFortuneDraw() {
+    if (!fortuneHolding) return;
+    fortuneHolding = false;
+    fortuneHoldTimer = null;
+    fortuneBusy = true;
+    el.fortuneBtn.classList.remove('is-holding');
+    el.fortuneBtn.disabled = true;
+    el.fortuneMeta.textContent = '正在抽取…';
+
+    try {
+      const data = await apiRequest('drawFortune', { method: 'POST' });
+      if (typeof data.today === 'string' && data.today !== '') {
+        state.profile.today = data.today;
+      }
+      state.profile.fortune = {
+        date: typeof data.date === 'string' ? data.date : '',
+        result: typeof data.result === 'string' ? data.result : ''
+      };
+      renderFortune(true);
+    } catch (error) {
+      el.fortuneBtn.disabled = false;
+      el.fortuneMeta.textContent = '长按下方按钮，抽取今天的签文';
+      showToast(error.message, 'error');
+    } finally {
+      fortuneBusy = false;
+    }
   }
 
   /** 把用户信息同步到设置页表单 */
@@ -5364,6 +5706,15 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       const remove = event.target.closest('[data-delete-todo]');
       if (remove) handleDeleteTodo(remove);
     });
+
+    // 每日一签：长按抽签
+    el.fortuneBtn.addEventListener('pointerdown', beginFortuneHold);
+    el.fortuneBtn.addEventListener('pointerup', cancelFortuneHold);
+    el.fortuneBtn.addEventListener('pointercancel', cancelFortuneHold);
+    el.fortuneBtn.addEventListener('keydown', beginFortuneHold);
+    el.fortuneBtn.addEventListener('keyup', cancelFortuneHold);
+    el.fortuneBtn.addEventListener('blur', cancelFortuneHold);
+    el.fortuneBtn.addEventListener('contextmenu', function (event) { event.preventDefault(); });
 
     // 日历使用正方形网格；容器宽度变化时重绘，避免个别浏览器残留旧的固有尺寸
     if (typeof ResizeObserver === 'function') {

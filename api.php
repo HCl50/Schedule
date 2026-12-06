@@ -23,6 +23,7 @@
  *   POST favoriteWallpaper   收藏当天壁纸
  *   POST unfavoriteWallpaper 取消收藏
  *   POST selectWallpaper     选择收藏壁纸 / 恢复每日壁纸
+ *   POST drawFortune    抽取当日签文（每天一次，结果由服务端生成）
  *   GET  adminOverview  管理后台概览（仅管理员）
  *
  * 数据文件：
@@ -32,7 +33,7 @@
  *   poems.json           全局诗句库（仅后台可编辑）
  *   data/{userId}/       每个用户独立的数据目录
  *     schedule.json      课程 / 日程 / 提醒
- *     profile.json       用户名 / 配色 / 当前诗句 / 壁纸收藏 / 显示选项
+ *     profile.json       用户名 / 配色 / 当前诗句 / 壁纸收藏 / 每日签文 / 显示选项
  *   wallpaper.json       必应每日壁纸与配色（由 wallpaper.php 生成）
  *
  * 密码：md5('llcjbx' . password)，盐固定为 llcjbx。
@@ -71,6 +72,10 @@ const DEFAULT_DAYS = ['星期一', '星期二', '星期三', '星期四', '星�
 const PROFILE_THEMES = ['moss', 'indigo', 'violet', 'clay', 'celadon', 'graphite'];
 /** 允许的明暗模式：始终浅色 / 始终深色 / 跟随系统 */
 const PROFILE_COLOR_MODES = ['light', 'dark', 'system'];
+/** 每日签文与权重：按顺序概率递减 */
+const FORTUNE_WEIGHTS = ['鸿运' => 2, '大吉' => 6, '吉' => 14, '小吉' => 18, '顺' => 25, '平' => 35];
+/** 每日签文的日期边界时区 */
+const APP_TIMEZONE = 'Asia/Shanghai';
 /** 用户名默认值 */
 const DEFAULT_USER_NAME = '同学';
 /** 示例诗句，仅在用户清空列表或首次创建时使用 */
@@ -263,7 +268,9 @@ function dispatch(): void
         case 'getProfile':
             requireMethod('GET');
             requireLogin();
-            respond(['ok' => true, 'data' => loadProfile()]);
+            $profileData = loadProfile();
+            $profileData['today'] = appToday();
+            respond(['ok' => true, 'data' => $profileData]);
             break;
 
         case 'saveProfile':
@@ -299,6 +306,12 @@ function dispatch(): void
             requireMethod('POST');
             requireLogin();
             respond(['ok' => true, 'data' => selectWallpaper(jsonBody())]);
+            break;
+
+        case 'drawFortune':
+            requireMethod('POST');
+            requireLogin();
+            respond(['ok' => true, 'data' => drawFortune()]);
             break;
 
         case 'adminOverview':
@@ -389,6 +402,12 @@ function isValidDate(string $date): bool
         return false;
     }
     return checkdate((int) $matched[2], (int) $matched[3], (int) $matched[1]);
+}
+
+/** 应用时区下的今天，用于每日签文 */
+function appToday(): string
+{
+    return (new DateTimeImmutable('now', new DateTimeZone(APP_TIMEZONE)))->format('Y-m-d');
 }
 
 /** 去掉 CSV 可能带有的 BOM */
@@ -2183,9 +2202,24 @@ function defaultProfile(): array
         'wallpaperSelected' => '',
         'showSeconds' => false,
         'poem' => ['date' => '', 'text' => ''],
+        'fortune' => ['date' => '', 'result' => ''],
         'poems' => DEFAULT_POEMS,
         'updatedAt' => date('c'),
     ];
+}
+
+/** 归一化每日签文记录，仅保留合法的日期与结果 */
+function normalizeFortune($data): array
+{
+    if (!is_array($data)) {
+        return ['date' => '', 'result' => ''];
+    }
+    $date = (isset($data['date']) && is_string($data['date'])) ? trim($data['date']) : '';
+    $result = (isset($data['result']) && is_string($data['result'])) ? trim($data['result']) : '';
+    if (!isValidDate($date) || !in_array($result, array_keys(FORTUNE_WEIGHTS), true)) {
+        return ['date' => '', 'result' => ''];
+    }
+    return ['date' => $date, 'result' => $result];
 }
 
 /** 归一化用户信息，保证字段可用 */
@@ -2242,6 +2276,8 @@ function normalizeProfile(array $data): array
         $selected = '';
     }
 
+    $fortune = normalizeFortune(isset($data['fortune']) ? $data['fortune'] : []);
+
     return [
         'name' => limitText($name, 20),
         'theme' => $theme,
@@ -2251,6 +2287,7 @@ function normalizeProfile(array $data): array
         'wallpaperSelected' => $selected,
         'showSeconds' => isset($data['showSeconds']) ? (bool) $data['showSeconds'] : false,
         'poem' => $poem,
+        'fortune' => $fortune,
         'poems' => $poems,
         'updatedAt' => (isset($data['updatedAt']) && is_string($data['updatedAt']))
             ? $data['updatedAt']
@@ -2324,6 +2361,10 @@ function saveProfilePatch(array $patch): array
         throw new ApiError('诗句库仅可在后台管理', 403);
     }
 
+    if (array_key_exists('fortune', $patch)) {
+        throw new ApiError('签文由服务器抽取，无法直接修改', 403);
+    }
+
     if (array_key_exists('poem', $patch)) {
         $poem = is_array($patch['poem']) ? $patch['poem'] : [];
         $date = (isset($poem['date']) && is_string($poem['date'])) ? trim($poem['date']) : '';
@@ -2337,6 +2378,35 @@ function saveProfilePatch(array $patch): array
     $profile['updatedAt'] = date('c');
     writeJsonAtomic(userProfileFile($user), $profile);
     return $profile;
+}
+
+/** 抽取当日签文：同一天重复调用直接返回已有结果 */
+function drawFortune(): array
+{
+    $user = requireLogin();
+    $profile = readProfileForUser($user);
+    $today = appToday();
+
+    if ($profile['fortune']['date'] === $today && $profile['fortune']['result'] !== '') {
+        return ['today' => $today, 'date' => $today, 'result' => $profile['fortune']['result']];
+    }
+
+    $roll = random_int(1, 100);
+    $total = 0;
+    $result = '平';
+    foreach (FORTUNE_WEIGHTS as $name => $weight) {
+        $total += $weight;
+        if ($roll <= $total) {
+            $result = $name;
+            break;
+        }
+    }
+
+    $profile['fortune'] = ['date' => $today, 'result' => $result];
+    $profile['updatedAt'] = date('c');
+    writeJsonAtomic(userProfileFile($user), $profile);
+
+    return ['today' => $today, 'date' => $today, 'result' => $result];
 }
 
 /* =============================================================
