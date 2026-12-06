@@ -7,11 +7,11 @@
  *   2. 下载图片并用 GD 缩放采样，提取主色调，生成浅色 / 深色两套莫奈配色；
  *   3. 把壁纸 URL 与配色方案写入同目录的 wallpaper.json，供 api.php 读取。
  *
- * 运行方式（建议配置为每日定时任务）：
+ * 运行方式（建议配置为每日定时任务，也可直接通过 URL 触发）：
  *   php /path/to/wallpaper.php
  *
- * 若只能通过 URL 触发，请先把下方 RUN_TOKEN 改成一个随机密钥，
- * 再访问 wallpaper.php?token=你的密钥；RUN_TOKEN 留空时仅允许命令行运行。
+ * 是否执行由 wallpaper.json 中的日期决定：
+ *   当天已有数据时直接跳过；没有当天数据时才请求必应并重新取色。
  *
  * 说明：图片本身不做本地保存，JSON 中只记录必应的图片 URL 与取色结果。
  */
@@ -24,8 +24,6 @@ const WALLPAPER_FILE = __DIR__ . '/wallpaper.json';
 const BING_ENDPOINT = 'https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN';
 /** 必应图片域名，用于拼接相对 URL */
 const BING_HOST = 'https://www.bing.com';
-/** 网页触发时的密钥；留空表示只允许命令行运行 */
-const RUN_TOKEN = '';
 /** 网络请求超时（秒） */
 const HTTP_TIMEOUT = 20;
 /** 允许下载的图片大小上限（24 MB） */
@@ -41,18 +39,25 @@ function wallpaperMain(): void
     if (!$isCli) {
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
-        $token = isset($_GET['token']) ? (string) $_GET['token'] : '';
-        if (RUN_TOKEN === '' || !hash_equals(RUN_TOKEN, $token)) {
-            http_response_code(403);
-            echo json_encode(
-                ['ok' => false, 'error' => '请通过命令行运行，或配置 RUN_TOKEN 后以 ?token= 访问'],
-                JSON_UNESCAPED_UNICODE
-            );
-            return;
-        }
     }
 
     try {
+        // 当天已生成过数据则直接跳过，不再请求必应
+        $existing = readExistingWallpaper();
+        $today = date('Y-m-d');
+        if ($existing !== null && isset($existing['date']) && $existing['date'] === $today) {
+            $json = json_encode(
+                ['ok' => true, 'skipped' => true, 'data' => $existing],
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            );
+            if ($isCli) {
+                echo $json . PHP_EOL;
+            } else {
+                echo $json;
+            }
+            return;
+        }
+
         if (!extension_loaded('gd') || !function_exists('imagecreatefromstring')) {
             throw new RuntimeException('需要 PHP GD 扩展才能生成配色方案');
         }
@@ -74,7 +79,7 @@ function wallpaperMain(): void
         writeJsonAtomic(WALLPAPER_FILE, $data);
 
         $json = json_encode(
-            ['ok' => true, 'data' => $data],
+            ['ok' => true, 'skipped' => false, 'data' => $data],
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
         );
         if ($isCli) {
@@ -94,6 +99,23 @@ function wallpaperMain(): void
         http_response_code(500);
         echo $json;
     }
+}
+
+/** 读取已有壁纸数据，文件不存在或不可解析时返回 null */
+function readExistingWallpaper(): ?array
+{
+    if (!is_file(WALLPAPER_FILE)) {
+        return null;
+    }
+    $raw = @file_get_contents(WALLPAPER_FILE);
+    if ($raw === false || trim($raw) === '') {
+        return null;
+    }
+    $data = json_decode($raw, true);
+    if (!is_array($data) || !isset($data['url']) || !is_string($data['url'])) {
+        return null;
+    }
+    return $data;
 }
 
 /**

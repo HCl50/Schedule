@@ -18,7 +18,11 @@
  *   POST deleteTodo     删除提醒            { id }
  *   GET  getProfile     读取当前用户信息
  *   POST saveProfile    增量更新当前用户信息
- *   GET  getWallpaper   读取每日壁纸与莫奈配色（公开，尚未生成时返回 null）
+ *   GET  getWallpaper   读取当前壁纸（公开，已选择收藏时返回收藏）
+ *   GET  getFavorites   读取收藏的壁纸
+ *   POST favoriteWallpaper   收藏当天壁纸
+ *   POST unfavoriteWallpaper 取消收藏
+ *   POST selectWallpaper     选择收藏壁纸 / 恢复每日壁纸
  *   GET  adminOverview  管理后台概览（仅管理员）
  *
  * 数据文件：
@@ -28,7 +32,7 @@
  *   poems.json           全局诗句库（仅后台可编辑）
  *   data/{userId}/       每个用户独立的数据目录
  *     schedule.json      课程 / 日程 / 提醒
- *     profile.json       用户名 / 配色 / 当前诗句 / 显示选项
+ *     profile.json       用户名 / 配色 / 当前诗句 / 壁纸收藏 / 显示选项
  *   wallpaper.json       必应每日壁纸与配色（由 wallpaper.php 生成）
  *
  * 密码：md5('llcjbx' . password)，盐固定为 llcjbx。
@@ -270,7 +274,31 @@ function dispatch(): void
 
         case 'getWallpaper':
             requireMethod('GET');
-            respond(['ok' => true, 'data' => loadWallpaper()]);
+            respond(['ok' => true, 'data' => currentWallpaper()]);
+            break;
+
+        case 'getFavorites':
+            requireMethod('GET');
+            requireLogin();
+            respond(['ok' => true, 'data' => wallpaperFavoritesPayload(loadProfile())]);
+            break;
+
+        case 'favoriteWallpaper':
+            requireMethod('POST');
+            requireLogin();
+            respond(['ok' => true, 'data' => favoriteCurrentWallpaper()]);
+            break;
+
+        case 'unfavoriteWallpaper':
+            requireMethod('POST');
+            requireLogin();
+            respond(['ok' => true, 'data' => unfavoriteWallpaper(jsonBody())]);
+            break;
+
+        case 'selectWallpaper':
+            requireMethod('POST');
+            requireLogin();
+            respond(['ok' => true, 'data' => selectWallpaper(jsonBody())]);
             break;
 
         case 'adminOverview':
@@ -2151,6 +2179,8 @@ function defaultProfile(): array
         'theme' => 'moss',
         'colorMode' => 'system',
         'wallpaper' => false,
+        'wallpaperFavorites' => [],
+        'wallpaperSelected' => '',
         'showSeconds' => false,
         'poem' => ['date' => '', 'text' => ''],
         'poems' => DEFAULT_POEMS,
@@ -2201,11 +2231,24 @@ function normalizeProfile(array $data): array
         }
     }
 
+    $favorites = normalizeWallpaperFavorites(
+        isset($data['wallpaperFavorites']) ? $data['wallpaperFavorites'] : []
+    );
+    $selected = (isset($data['wallpaperSelected']) && is_string($data['wallpaperSelected']))
+        ? trim($data['wallpaperSelected'])
+        : '';
+    $favoriteIds = array_column($favorites, 'id');
+    if ($selected === '' || !in_array($selected, $favoriteIds, true)) {
+        $selected = '';
+    }
+
     return [
         'name' => limitText($name, 20),
         'theme' => $theme,
         'colorMode' => $colorMode,
         'wallpaper' => isset($data['wallpaper']) ? (bool) $data['wallpaper'] : false,
+        'wallpaperFavorites' => $favorites,
+        'wallpaperSelected' => $selected,
         'showSeconds' => isset($data['showSeconds']) ? (bool) $data['showSeconds'] : false,
         'poem' => $poem,
         'poems' => $poems,
@@ -2215,14 +2258,11 @@ function normalizeProfile(array $data): array
     ];
 }
 
-/** 读取当前用户的个人设置 */
-function loadProfile(): array
+/** 读取某个用户保存的个人设置（不合并全局诗句库） */
+function readProfileForUser(array $user): array
 {
-    $user = requireLogin();
     ensureUserDataFiles($user);
-    $file = userProfileFile($user);
-
-    $raw = readFileShared($file);
+    $raw = readFileShared(userProfileFile($user));
     if ($raw === false) {
         throw new ApiError('无法读取用户数据文件，请检查目录写入权限', 500);
     }
@@ -2230,7 +2270,13 @@ function loadProfile(): array
     if (!is_array($data)) {
         throw new ApiError('用户数据文件不是合法的 JSON', 500);
     }
-    $profile = normalizeProfile($data);
+    return normalizeProfile($data);
+}
+
+/** 读取当前用户的个人设置 */
+function loadProfile(): array
+{
+    $profile = readProfileForUser(requireLogin());
     // 诗句库统一由后台维护，用户只读取
     $profile['poems'] = loadPoemLibrary();
     return $profile;
@@ -2297,6 +2343,105 @@ function saveProfilePatch(array $patch): array
    每日壁纸
    ============================================================= */
 
+/** 把必应版权文案拆成场景、地点与署名 */
+function parseWallpaperDescription(string $copyright, string $title): array
+{
+    $text = trim($copyright);
+    $credit = '';
+
+    if ($text !== '' && preg_match('/[（(]([^（）()]*)[)）]\s*$/u', $text, $matched)) {
+        $credit = trim($matched[1]);
+        $text = trim((string) preg_replace('/[（(][^（）()]*[)）]\s*$/u', '', $text));
+    }
+    if ($text === '') {
+        $text = trim($title);
+    }
+
+    $parts = [];
+    foreach (preg_split('/[，,]/u', $text) as $part) {
+        $part = trim($part);
+        if ($part !== '') {
+            $parts[] = $part;
+        }
+    }
+
+    $scene = isset($parts[0]) ? $parts[0] : trim($title);
+    $location = count($parts) > 1 ? implode('，', array_slice($parts, 1)) : '';
+
+    return ['scene' => $scene, 'location' => $location, 'credit' => $credit];
+}
+
+/** 壁纸记录 ID：优先使用日期，否则使用 URL 摘要 */
+function wallpaperRecordId(string $date, string $url): string
+{
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return $date;
+    }
+    return 'wp-' . substr(sha1($url), 0, 12);
+}
+
+/** 归一化一条壁纸记录（每日壁纸或收藏） */
+function normalizeWallpaperRecord($data): ?array
+{
+    if (!is_array($data)) {
+        return null;
+    }
+    $url = (isset($data['url']) && is_string($data['url'])) ? trim($data['url']) : '';
+    $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+    if ($url === '' || !in_array($scheme, ['http', 'https'], true)) {
+        return null;
+    }
+
+    $date = (isset($data['date']) && is_string($data['date'])) ? trim($data['date']) : '';
+    $title = (isset($data['title']) && is_string($data['title'])) ? trim($data['title']) : '';
+    $copyright = (isset($data['copyright']) && is_string($data['copyright'])) ? trim($data['copyright']) : '';
+    $parsed = parseWallpaperDescription($copyright, $title);
+    $id = (isset($data['id']) && is_string($data['id']) && trim($data['id']) !== '')
+        ? trim($data['id'])
+        : wallpaperRecordId($date, $url);
+
+    return [
+        'id' => $id,
+        'version' => 1,
+        'date' => $date,
+        'url' => $url,
+        'title' => $title,
+        'copyright' => $copyright,
+        'scene' => $parsed['scene'],
+        'location' => $parsed['location'],
+        'credit' => $parsed['credit'],
+        'colors' => normalizeWallpaperColors(isset($data['colors']) ? $data['colors'] : []),
+        'addedAt' => (isset($data['addedAt']) && is_string($data['addedAt']))
+            ? $data['addedAt']
+            : '',
+        'updatedAt' => (isset($data['updatedAt']) && is_string($data['updatedAt']))
+            ? $data['updatedAt']
+            : '',
+    ];
+}
+
+/** 归一化收藏列表，最多 30 张 */
+function normalizeWallpaperFavorites($items): array
+{
+    if (!is_array($items)) {
+        return [];
+    }
+    $result = [];
+    $seen = [];
+    foreach ($items as $item) {
+        $record = normalizeWallpaperRecord($item);
+        if ($record === null || isset($seen[$record['id']])) {
+            continue;
+        }
+        $seen[$record['id']] = true;
+        $result[] = $record;
+        if (count($result) >= 30) {
+            break;
+        }
+    }
+    return $result;
+}
+
 /**
  * 读取 wallpaper.php 生成的每日壁纸数据
  * 文件不存在或内容不可用时返回 null，前端会回退到普通主题
@@ -2317,25 +2462,7 @@ function loadWallpaper(): ?array
         return null;
     }
 
-    $url = (isset($data['url']) && is_string($data['url'])) ? trim($data['url']) : '';
-    $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
-    if ($url === '' || !in_array($scheme, ['http', 'https'], true)) {
-        return null;
-    }
-
-    return [
-        'version' => 1,
-        'date' => (isset($data['date']) && is_string($data['date'])) ? trim($data['date']) : '',
-        'url' => $url,
-        'title' => (isset($data['title']) && is_string($data['title'])) ? trim($data['title']) : '',
-        'copyright' => (isset($data['copyright']) && is_string($data['copyright']))
-            ? trim($data['copyright'])
-            : '',
-        'colors' => normalizeWallpaperColors(isset($data['colors']) ? $data['colors'] : []),
-        'updatedAt' => (isset($data['updatedAt']) && is_string($data['updatedAt']))
-            ? $data['updatedAt']
-            : '',
-    ];
+    return normalizeWallpaperRecord($data);
 }
 
 /** 只保留合法的 #RRGGBB 颜色，避免把异常内容写进样式 */
@@ -2360,6 +2487,150 @@ function normalizeWallpaperColors($colors): array
     }
 
     return $result;
+}
+
+/**
+ * 当前用户实际看到的壁纸：优先使用已选中的收藏，否则使用每日壁纸
+ */
+function currentWallpaper(): ?array
+{
+    $daily = loadWallpaper();
+    $user = currentUser();
+    if ($user === null) {
+        return $daily;
+    }
+
+    $profile = readProfileForUser($user);
+    $selected = $profile['wallpaperSelected'];
+    if ($selected !== '') {
+        foreach ($profile['wallpaperFavorites'] as $favorite) {
+            if ($favorite['id'] === $selected) {
+                return $favorite;
+            }
+        }
+    }
+    return $daily;
+}
+
+/** 收藏 / 壁纸选择相关的返回结构 */
+function wallpaperFavoritesPayload(array $profile): array
+{
+    $daily = loadWallpaper();
+    $current = $daily;
+    $selected = $profile['wallpaperSelected'];
+
+    if ($selected !== '') {
+        foreach ($profile['wallpaperFavorites'] as $favorite) {
+            if ($favorite['id'] === $selected) {
+                $current = $favorite;
+                break;
+            }
+        }
+    }
+
+    return [
+        'favorites' => $profile['wallpaperFavorites'],
+        'selected' => $selected,
+        'wallpaper' => (bool) $profile['wallpaper'],
+        'daily' => $daily,
+        'current' => $current,
+    ];
+}
+
+/** 收藏当天壁纸 */
+function favoriteCurrentWallpaper(): array
+{
+    $user = requireLogin();
+    $daily = loadWallpaper();
+    if ($daily === null) {
+        throw new ApiError('当日壁纸尚未生成，请稍后再试', 422);
+    }
+
+    $profile = readProfileForUser($user);
+    $favorites = $profile['wallpaperFavorites'];
+
+    $exists = false;
+    foreach ($favorites as $favorite) {
+        if ($favorite['id'] === $daily['id']) {
+            $exists = true;
+            break;
+        }
+    }
+
+    if (!$exists) {
+        if (count($favorites) >= 30) {
+            throw new ApiError('收藏的壁纸已达上限', 422);
+        }
+        $record = $daily;
+        $record['addedAt'] = date('c');
+        array_unshift($favorites, $record);
+    }
+
+    $profile['wallpaperFavorites'] = normalizeWallpaperFavorites($favorites);
+    $profile['updatedAt'] = date('c');
+    writeJsonAtomic(userProfileFile($user), $profile);
+    return wallpaperFavoritesPayload($profile);
+}
+
+/** 取消收藏 */
+function unfavoriteWallpaper(array $body): array
+{
+    $user = requireLogin();
+    $id = isset($body['id']) ? trim((string) $body['id']) : '';
+    if ($id === '') {
+        throw new ApiError('缺少壁纸 ID', 422);
+    }
+
+    $profile = readProfileForUser($user);
+    $remaining = [];
+    $found = false;
+    foreach ($profile['wallpaperFavorites'] as $favorite) {
+        if ($favorite['id'] === $id) {
+            $found = true;
+            continue;
+        }
+        $remaining[] = $favorite;
+    }
+    if (!$found) {
+        throw new ApiError('未找到该收藏壁纸', 404);
+    }
+
+    $profile['wallpaperFavorites'] = normalizeWallpaperFavorites($remaining);
+    if ($profile['wallpaperSelected'] === $id) {
+        $profile['wallpaperSelected'] = '';
+    }
+    $profile['updatedAt'] = date('c');
+    writeJsonAtomic(userProfileFile($user), $profile);
+    return wallpaperFavoritesPayload($profile);
+}
+
+/** 选择使用收藏壁纸；id 为空表示恢复每日壁纸 */
+function selectWallpaper(array $body): array
+{
+    $user = requireLogin();
+    $id = isset($body['id']) ? trim((string) $body['id']) : '';
+    $profile = readProfileForUser($user);
+
+    if ($id === '' || $id === 'daily') {
+        $profile['wallpaperSelected'] = '';
+    } else {
+        $found = false;
+        foreach ($profile['wallpaperFavorites'] as $favorite) {
+            if ($favorite['id'] === $id) {
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) {
+            throw new ApiError('未找到该收藏壁纸', 404);
+        }
+        $profile['wallpaperSelected'] = $id;
+    }
+
+    $profile['wallpaper'] = true; // 选择壁纸即启用壁纸主题
+    $profile['updatedAt'] = date('c');
+    writeJsonAtomic(userProfileFile($user), $profile);
+    return wallpaperFavoritesPayload($profile);
 }
 
 /* =============================================================
