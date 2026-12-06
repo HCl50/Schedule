@@ -142,6 +142,50 @@
   .submit:active { transform: scale(0.985); }
   .submit:disabled { opacity: 0.65; cursor: default; transform: none; }
 
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 18px;
+    font-size: 11.5px;
+    color: var(--ink-3);
+  }
+  .divider::before,
+  .divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .passkey-btn {
+    width: 100%;
+    height: 46px;
+    margin-top: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    border-radius: 999px;
+    background: #101010;
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1), transform 120ms ease;
+  }
+  .passkey-btn:hover { background: #2A2A2A; }
+  .passkey-btn:active { transform: scale(0.985); }
+  .passkey-btn:disabled { opacity: 0.65; cursor: default; transform: none; }
+  .passkey-btn svg { width: 17px; height: 17px; flex: none; }
+
+  .passkey-hint {
+    margin-top: 10px;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--ink-3);
+    text-align: center;
+  }
+
   .hint { margin-top: 18px; font-size: 11.5px; color: var(--ink-3); text-align: center; }
 
   /* 右侧壁纸描述：大屏时居中 */
@@ -208,6 +252,15 @@
       </div>
       <p class="error" id="loginError" role="alert"></p>
       <button class="submit" id="loginSubmit" type="submit">登录</button>
+
+      <div class="divider" aria-hidden="true">或</div>
+      <button class="passkey-btn" id="passkeyLoginBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"></path>
+        </svg>
+        <span>使用 Apple 通行密钥登录</span>
+      </button>
+      <p class="passkey-hint" id="passkeyHint">需先在已登录账号的「设置 → 账户」中添加通行密钥</p>
     </form>
 
     <form id="registerForm" autocomplete="on" hidden>
@@ -251,6 +304,8 @@
   var registerError = document.getElementById('registerError');
   var loginSubmit = document.getElementById('loginSubmit');
   var registerSubmit = document.getElementById('registerSubmit');
+  var passkeyLoginBtn = document.getElementById('passkeyLoginBtn');
+  var passkeyHint = document.getElementById('passkeyHint');
   var caption = document.getElementById('caption');
   var captionText = document.getElementById('captionText');
   var captionDate = document.getElementById('captionDate');
@@ -315,12 +370,46 @@
   function setBusy(button, busy, label) {
     button.disabled = busy;
     if (busy) {
-      button.dataset.idle = button.textContent;
+      button.dataset.idleHtml = button.innerHTML;
       button.textContent = label;
-    } else if (button.dataset.idle) {
-      button.textContent = button.dataset.idle;
-      delete button.dataset.idle;
+    } else if (button.dataset.idleHtml) {
+      button.innerHTML = button.dataset.idleHtml;
+      delete button.dataset.idleHtml;
     }
+  }
+
+  /** Base64URL → ArrayBuffer */
+  function base64urlToBuffer(value) {
+    var base64 = String(value).replace(/-/g, '+').replace(/_/g, '/');
+    var padding = base64.length % 4;
+    if (padding) base64 += '===='.slice(0, 4 - padding);
+    var binary = atob(base64);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
+  /** ArrayBuffer → Base64URL */
+  function bufferToBase64url(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var binary = '';
+    for (var i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function friendlyPasskeyError(error) {
+    if (!error) return '通行密钥登录失败';
+    if (error.name === 'NotAllowedError' || error.name === 'AbortError') {
+      return '已取消通行密钥验证';
+    }
+    if (error.name === 'SecurityError') {
+      return '通行密钥需要 HTTPS 环境';
+    }
+    return error.message || '通行密钥登录失败';
   }
 
   tabs.forEach(function (tab) {
@@ -360,6 +449,62 @@
       .catch(function (error) {
         registerError.textContent = error.message;
         setBusy(registerSubmit, false);
+      });
+  });
+
+  // Apple 通行密钥登录
+  var passkeySupported = Boolean(
+    window.PublicKeyCredential && window.isSecureContext && navigator.credentials
+  );
+  if (!passkeySupported) {
+    passkeyLoginBtn.disabled = true;
+    passkeyHint.textContent = '通行密钥需要 HTTPS 环境（localhost 调试除外），当前环境暂不可用。';
+  }
+
+  passkeyLoginBtn.addEventListener('click', function () {
+    loginError.textContent = '';
+    if (!passkeySupported) return;
+
+    setBusy(passkeyLoginBtn, true, '正在唤起通行密钥…');
+    apiRequest('passkeyLoginOptions', { method: 'POST' })
+      .then(function (options) {
+        var publicKey = {
+          challenge: base64urlToBuffer(options.challenge),
+          rpId: options.rpId,
+          timeout: options.timeout || 60000,
+          userVerification: options.userVerification || 'preferred',
+          allowCredentials: (options.allowCredentials || []).map(function (item) {
+            return {
+              type: 'public-key',
+              id: base64urlToBuffer(item.id),
+              transports: item.transports || []
+            };
+          })
+        };
+        return navigator.credentials.get({ publicKey: publicKey });
+      })
+      .then(function (credential) {
+        if (!credential) {
+          throw new Error('未选择通行密钥');
+        }
+        var response = credential.response;
+        return apiRequest('passkeyLogin', {
+          method: 'POST',
+          body: {
+            credentialId: bufferToBase64url(credential.rawId),
+            clientDataJSON: bufferToBase64url(response.clientDataJSON),
+            authenticatorData: bufferToBase64url(response.authenticatorData),
+            signature: bufferToBase64url(response.signature),
+            userHandle: response.userHandle ? bufferToBase64url(response.userHandle) : ''
+          }
+        });
+      })
+      .then(function () {
+        window.location.href = 'index.html';
+      })
+      .catch(function (error) {
+        loginError.textContent = friendlyPasskeyError(error);
+        setBusy(passkeyLoginBtn, false);
       });
   });
 

@@ -1630,6 +1630,46 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   font-variant-numeric: tabular-nums;
 }
 
+/* 账户：通行密钥列表 */
+.passkey-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+}
+
+.passkey-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-radius: var(--radius-control);
+  transition: background-color var(--dur) var(--ease);
+}
+.passkey-item:hover { background: var(--tint); }
+
+.passkey-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.passkey-meta {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.passkey-empty {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
 /* 危险操作按钮 */
 .btn-danger {
   background: var(--danger);
@@ -2235,6 +2275,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
             <input type="password" id="confirmPasswordInput" maxlength="64" placeholder="再次输入新密码" autocomplete="new-password">
           </div>
           <button class="btn btn-primary settings-import" type="button" id="savePasswordBtn">修改密码</button>
+          <label class="field-label">通行密钥</label>
+          <p class="settings-hint" id="passkeyHint">添加后可在登录页使用 Apple 通行密钥登录。</p>
+          <button class="btn settings-import" type="button" id="addPasskeyBtn">添加 Apple 通行密钥</button>
+          <ul class="passkey-list" id="passkeyList"></ul>
           <a class="btn settings-import" id="adminLink" href="admin.html" hidden>进入管理后台</a>
           <button class="btn settings-import" type="button" id="logoutBtn">退出登录</button>
         </section>
@@ -2297,8 +2341,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
         
         <section class="settings-group" data-panel-view="about" aria-labelledby="dataHeading" hidden>
           <h3 id="dataHeading">关于</h3>
-          <p class="settings-hint">当前版本 : V1.0.1</p><br />
+          <p class="settings-hint">当前版本 : V1.0.2</p><br />
           <p class="settings-hint">更新日志：</p>
+          <p class="settings-hint">V1.0.2</p>
+          <p class="settings-hint">新增 Apple 通行密钥（WebAuthn）登录，可在「账户」中添加或删除通行密钥</p>
           <p class="settings-hint">V1.0.1</p>
           <p class="settings-hint">新增用户注册登录，每个账号的数据独立存储，默认课程取自当前课程表</p>
           <p class="settings-hint">新增账户板块，可修改密码、退出登录；管理员可进入后台查看数据概览与用户列表</p>
@@ -2413,6 +2459,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   // 明暗模式：始终浅色 / 始终深色 / 跟随系统
   const COLOR_MODES = ['light', 'dark', 'system'];
   const DARK_QUERY = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  // 通行密钥需要安全上下文（HTTPS 或 localhost）
+  const PASSKEY_SUPPORTED = Boolean(
+    window.PublicKeyCredential && window.isSecureContext && navigator.credentials
+  );
   const DEFAULT_USER_NAME = '同学';
 
   // 页面状态。所有数据都来自 api.php，这里只保留渲染所需的引用
@@ -2521,6 +2571,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     newPasswordInput: document.getElementById('newPasswordInput'),
     confirmPasswordInput: document.getElementById('confirmPasswordInput'),
     savePasswordBtn: document.getElementById('savePasswordBtn'),
+    passkeyHint: document.getElementById('passkeyHint'),
+    addPasskeyBtn: document.getElementById('addPasskeyBtn'),
+    passkeyList: document.getElementById('passkeyList'),
     adminLink: document.getElementById('adminLink'),
     logoutBtn: document.getElementById('logoutBtn'),
     poemInput: document.getElementById('poemInput'),
@@ -3985,6 +4038,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     el.settingsPanels.forEach(function (view) {
       view.hidden = view.dataset.panelView !== panel;
     });
+    if (panel === 'account') loadPasskeys();
   }
 
   /** 保存用户名 */
@@ -4067,6 +4121,177 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       /* 会话已失效时直接跳转 */
     }
     window.location.href = 'login.html';
+  }
+
+  /** Base64URL → ArrayBuffer */
+  function passkeyBase64urlToBuffer(value) {
+    const base64 = String(value).replace(/-/g, '+').replace(/_/g, '/');
+    const padding = base64.length % 4;
+    const padded = padding ? base64 + '===='.slice(0, 4 - padding) : base64;
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
+  /** ArrayBuffer → Base64URL */
+  function passkeyBufferToBase64url(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  /** 通行密钥错误的友好文案 */
+  function friendlyPasskeyError(error) {
+    if (!error) return '通行密钥操作失败';
+    if (error.name === 'NotAllowedError' || error.name === 'AbortError') {
+      return '已取消通行密钥操作';
+    }
+    if (error.name === 'SecurityError') {
+      return '通行密钥需要 HTTPS 环境';
+    }
+    if (error.name === 'InvalidStateError') {
+      return '该设备已注册此账号的通行密钥';
+    }
+    return error.message || '通行密钥操作失败';
+  }
+
+  /** 渲染通行密钥列表 */
+  function renderPasskeys(list) {
+    el.passkeyList.replaceChildren();
+    if (!Array.isArray(list) || !list.length) {
+      const empty = document.createElement('li');
+      empty.className = 'passkey-empty';
+      empty.textContent = PASSKEY_SUPPORTED ? '尚未添加通行密钥' : '当前浏览器或环境不支持通行密钥';
+      el.passkeyList.appendChild(empty);
+      return;
+    }
+
+    list.forEach(function (item) {
+      const row = document.createElement('li');
+      row.className = 'passkey-item';
+
+      const name = document.createElement('span');
+      name.className = 'passkey-name';
+      name.textContent = item.label || '通行密钥';
+
+      const meta = document.createElement('span');
+      meta.className = 'passkey-meta';
+      meta.textContent = item.createdAt ? String(item.createdAt).slice(0, 10) : '';
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn-icon is-danger';
+      remove.dataset.deletePasskey = item.id;
+      remove.setAttribute('aria-label', '删除通行密钥 ' + (item.label || ''));
+      remove.innerHTML = ICONS.trash;
+
+      row.append(name, meta, remove);
+      el.passkeyList.appendChild(row);
+    });
+  }
+
+  /** 读取当前账号的通行密钥 */
+  async function loadPasskeys() {
+    if (!el.passkeyList) return;
+    if (!PASSKEY_SUPPORTED) {
+      el.addPasskeyBtn.disabled = true;
+      el.passkeyHint.textContent = '当前浏览器或环境不支持通行密钥，或页面未运行在 HTTPS 下。';
+      renderPasskeys([]);
+      return;
+    }
+    el.addPasskeyBtn.disabled = false;
+    try {
+      const list = await apiRequest('passkeyList');
+      renderPasskeys(list);
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
+  /** 添加 Apple 通行密钥 */
+  async function handleAddPasskey() {
+    if (!PASSKEY_SUPPORTED) {
+      showToast('当前浏览器或环境不支持通行密钥', 'error');
+      return;
+    }
+
+    setButtonBusy(el.addPasskeyBtn, true, '添加中');
+    try {
+      const options = await apiRequest('passkeyRegisterOptions', { method: 'POST' });
+      const publicKey = {
+        challenge: passkeyBase64urlToBuffer(options.challenge),
+        rp: options.rp,
+        user: {
+          id: passkeyBase64urlToBuffer(options.user.id),
+          name: options.user.name,
+          displayName: options.user.displayName
+        },
+        pubKeyCredParams: options.pubKeyCredParams,
+        timeout: options.timeout,
+        attestation: options.attestation,
+        authenticatorSelection: options.authenticatorSelection,
+        excludeCredentials: (options.excludeCredentials || []).map(function (item) {
+          return {
+            type: 'public-key',
+            id: passkeyBase64urlToBuffer(item.id),
+            transports: item.transports || []
+          };
+        })
+      };
+
+      const credential = await navigator.credentials.create({ publicKey: publicKey });
+      if (!credential) {
+        throw new Error('未创建通行密钥');
+      }
+      const response = credential.response;
+      const transports = (typeof response.getTransports === 'function') ? response.getTransports() : [];
+
+      const result = await apiRequest('passkeyRegister', {
+        method: 'POST',
+        body: {
+          credentialId: passkeyBufferToBase64url(credential.rawId),
+          clientDataJSON: passkeyBufferToBase64url(response.clientDataJSON),
+          attestationObject: passkeyBufferToBase64url(response.attestationObject),
+          transports: transports,
+          label: 'Apple 通行密钥'
+        }
+      });
+      renderPasskeys(result.passkeys);
+      showToast('通行密钥已添加');
+    } catch (error) {
+      showToast(friendlyPasskeyError(error), 'error');
+    } finally {
+      setButtonBusy(el.addPasskeyBtn, false);
+    }
+  }
+
+  /** 删除通行密钥 */
+  async function handleDeletePasskey(button) {
+    const id = button.dataset.deletePasskey;
+    if (!id || button.disabled) return;
+
+    const confirmed = await askConfirm(
+      '删除通行密钥',
+      '确定删除该通行密钥？删除后将无法再用它登录。',
+      '删除'
+    );
+    if (!confirmed) return;
+
+    button.disabled = true;
+    try {
+      const result = await apiRequest('passkeyDelete', { method: 'POST', body: { id: id } });
+      renderPasskeys(result.passkeys);
+      showToast('通行密钥已删除');
+    } catch (error) {
+      showToast(error.message, 'error');
+      button.disabled = false;
+    }
   }
 
   /** 保存诗句列表 */
@@ -4412,6 +4637,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     el.savePoemsBtn.addEventListener('click', handleSavePoems);
     el.savePasswordBtn.addEventListener('click', handleChangePassword);
     el.logoutBtn.addEventListener('click', handleLogout);
+    el.addPasskeyBtn.addEventListener('click', handleAddPasskey);
+    el.passkeyList.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-delete-passkey]');
+      if (button) handleDeletePasskey(button);
+    });
     el.importBtn.addEventListener('click', function () { el.csvInput.click(); });
     el.csvInput.addEventListener('change', handleCsvImport);
     el.errorRetry.addEventListener('click', function () { loadSchedule(true); });

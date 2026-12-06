@@ -1,5 +1,5 @@
 # 📚 Schedule
-当前版本：V1.0.1
+当前版本：V1.0.2
 
 一个轻量的个人信息聚合平台：**原生前端 + PHP 单入口 API**，无需框架、无需数据库。
 支持注册登录，每个账号的课程、日程、待办与偏好独立存放在服务端 JSON 中，互不干扰；新账号会自动复制当前课程表作为默认课程安排。
@@ -12,6 +12,7 @@
 
 - **账号系统**：注册 / 登录 / 退出，每个账号拥有独立的课程、日程、待办、诗句与外观偏好；新账号自动复制当前课程表作为默认课程
 - **账户安全**：密码使用加盐 MD5（盐为 `llcjbx`）存储，可在设置「账户」中修改密码
+- **Apple 通行密钥**：在设置「账户」中添加通行密钥后，可在登录页使用 Apple 通行密钥免密登录（WebAuthn，需要 HTTPS 或 localhost）
 - **管理后台**：管理员可查看数据概览、今日壁纸与全部用户列表
 - **实时课程状态**：上课中 / 课间 / 课前 / 已结束，剩余分钟数逐秒滚动更新，并预告下一节课
 - **完整周课程表**：桌面端表格、移动端按天卡片，点击任意课程查看备注与值班老师
@@ -78,6 +79,7 @@ location ^~ /data/ {
 
 5. 首次运行会自动创建 `users.json` 与默认管理员账号：**admin / admin123**，请登录后立即在「账户」中修改密码
 6. 若需要使用必应每日壁纸，先手动运行一次 `php wallpaper.php` 生成 `wallpaper.json`
+7. 通行密钥依赖 WebAuthn，需要 **HTTPS** 环境（`localhost` 调试除外）；添加后可在登录页使用 Apple 通行密钥登录
 
 ---
 
@@ -134,6 +136,7 @@ location ^~ /data/ {
       "usernameKey": "admin",
       "passwordHash": "…",
       "role": "admin",
+      "passkeys": [],
       "createdAt": "2026-12-06T00:00:00+00:00",
       "lastLoginAt": "2026-12-06T00:00:00+00:00"
     }
@@ -183,13 +186,19 @@ location ^~ /data/ {
 
 ## 🔌 API
 
-单入口，通过 `?action=` 区分，返回统一结构 `{ "ok": true, "data": … }`。除 `session`、`register`、`login`、`logout`、`getWallpaper` 外，其余接口都需要登录。
+单入口，通过 `?action=` 区分，返回统一结构 `{ "ok": true, "data": … }`。除 `session`、`register`、`login`、`logout`、`getWallpaper`、`passkeyLoginOptions`、`passkeyLogin` 外，其余接口都需要登录。
 
 | Action | 方法 | 说明 |
 | --- | --- | --- |
 | `session` | GET | 读取当前登录用户，未登录返回 `null` |
 | `register` | POST | 注册并登录 `{ username, password }` |
 | `login` | POST | 登录 `{ username, password }` |
+| `passkeyLoginOptions` | POST | 获取通行密钥登录挑战（公开） |
+| `passkeyLogin` | POST | 使用通行密钥登录（公开，WebAuthn 断言） |
+| `passkeyRegisterOptions` | POST | 获取通行密钥注册选项（需登录） |
+| `passkeyRegister` | POST | 注册通行密钥（需登录，WebAuthn 证明） |
+| `passkeyList` | GET | 读取当前账号的通行密钥列表 |
+| `passkeyDelete` | POST | 删除通行密钥 `{ id }` |
 | `logout` | POST | 退出登录 |
 | `changePassword` | POST | 修改密码 `{ current, password }` |
 | `getSchedule` | GET | 读取当前用户的课程、日程与待办 |
@@ -232,7 +241,7 @@ location ^~ /data/ {
 | 板块 | 内容 |
 | --- | --- |
 | 👤 用户 | 修改显示名，保存后问候语立即更新 |
-| 🔐 账户 | 查看当前账号与角色、修改密码、退出登录；管理员可进入后台 |
+| 🔐 账户 | 查看当前账号与角色、修改密码、添加 / 删除 Apple 通行密钥、退出登录；管理员可进入后台 |
 | 🎨 主题 | 明暗模式（始终浅色 / 始终深色 / 跟随系统）+ 6 套配色 |
 | 🖼️ 背景 | 开启必应每日壁纸（毛玻璃卡片 + 壁纸取色） |
 | ⏱️ 时间显示 | 开启显示秒钟，主进度条上方时间精确到秒 |
@@ -254,6 +263,16 @@ location ^~ /data/ {
 默认管理员账号为 **admin / admin123**，首次运行自动创建；请登录后尽快修改密码。
 
 > 密码按需求使用加盐 MD5（盐为 `llcjbx`）存储。该算法强度有限，建议使用较长且不重复的密码。
+
+---
+
+## 🔑 Apple 通行密钥
+
+- 登录后进入「设置 → 账户」，点击「添加 Apple 通行密钥」，按系统提示使用 Face ID / Touch ID 创建
+- 登录页点击「使用 Apple 通行密钥登录」，选择通行密钥即可免密登录
+- 通行密钥基于 WebAuthn，要求页面运行在 **HTTPS** 环境（`localhost` 调试除外）
+- 服务端只保存凭据 ID 与公钥，不保存任何可用于登录的私钥；可在「账户」中随时删除
+- 每个账号最多保存 10 个通行密钥
 
 ---
 

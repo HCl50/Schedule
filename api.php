@@ -53,6 +53,11 @@ const ADMIN_USERNAME = 'admin';
 const ADMIN_PASSWORD = 'admin123';
 /** 上传 CSV 的大小上限（1 MB） */
 const MAX_CSV_BYTES = 1048576;
+/** WebAuthn 通行密钥：挑战有效期（秒）与浏览器等待超时（毫秒） */
+const WEBAUTHN_CHALLENGE_TTL = 300;
+const WEBAUTHN_TIMEOUT = 60000;
+/** 每个账号最多保存的通行密钥数量 */
+const WEBAUTHN_MAX_PASSKEYS = 10;
 /** 默认星期列 */
 const DEFAULT_DAYS = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 /** 允许的配色方案，需与前端 SCHEMES 的 id 一致 */
@@ -142,6 +147,40 @@ function dispatch(): void
         case 'login':
             requireMethod('POST');
             respond(['ok' => true, 'data' => loginUser(jsonBody())]);
+            break;
+
+        case 'passkeyLoginOptions':
+            requireMethod('POST');
+            respond(['ok' => true, 'data' => passkeyLoginOptions()]);
+            break;
+
+        case 'passkeyLogin':
+            requireMethod('POST');
+            respond(['ok' => true, 'data' => passkeyLogin(jsonBody())]);
+            break;
+
+        case 'passkeyRegisterOptions':
+            requireMethod('POST');
+            requireLogin();
+            respond(['ok' => true, 'data' => passkeyRegisterOptions()]);
+            break;
+
+        case 'passkeyRegister':
+            requireMethod('POST');
+            requireLogin();
+            respond(['ok' => true, 'data' => passkeyRegister(jsonBody())]);
+            break;
+
+        case 'passkeyList':
+            requireMethod('GET');
+            requireLogin();
+            respond(['ok' => true, 'data' => passkeyList()]);
+            break;
+
+        case 'passkeyDelete':
+            requireMethod('POST');
+            requireLogin();
+            respond(['ok' => true, 'data' => passkeyDelete(jsonBody())]);
             break;
 
         case 'logout':
@@ -393,6 +432,56 @@ function requireAdmin(): array
     return $user;
 }
 
+/** 归一化某个用户的通行密钥列表 */
+function normalizePasskeys($passkeys): array
+{
+    if (!is_array($passkeys)) {
+        return [];
+    }
+
+    $result = [];
+    foreach ($passkeys as $passkey) {
+        if (!is_array($passkey)) {
+            continue;
+        }
+        $id = (isset($passkey['id']) && is_string($passkey['id'])) ? trim($passkey['id']) : '';
+        $publicKey = (isset($passkey['publicKey']) && is_string($passkey['publicKey']))
+            ? trim($passkey['publicKey'])
+            : '';
+        $alg = isset($passkey['alg']) ? (int) $passkey['alg'] : 0;
+        if ($id === '' || $publicKey === '' || ($alg !== -7 && $alg !== -257)) {
+            continue;
+        }
+
+        $transports = [];
+        if (isset($passkey['transports']) && is_array($passkey['transports'])) {
+            foreach ($passkey['transports'] as $transport) {
+                if (is_string($transport) && $transport !== '') {
+                    $transports[] = limitText(trim($transport), 20);
+                }
+            }
+        }
+
+        $result[] = [
+            'id' => $id,
+            'publicKey' => $publicKey,
+            'alg' => $alg,
+            'signCount' => isset($passkey['signCount']) ? max(0, (int) $passkey['signCount']) : 0,
+            'label' => (isset($passkey['label']) && is_string($passkey['label']) && trim($passkey['label']) !== '')
+                ? limitText(trim($passkey['label']), 30)
+                : '通行密钥',
+            'transports' => array_slice(array_values(array_unique($transports)), 0, 6),
+            'createdAt' => (isset($passkey['createdAt']) && is_string($passkey['createdAt']))
+                ? $passkey['createdAt']
+                : date('c'),
+        ];
+        if (count($result) >= WEBAUTHN_MAX_PASSKEYS) {
+            break;
+        }
+    }
+    return $result;
+}
+
 /** 归一化账号文件 */
 function normalizeUsersStore($data): array
 {
@@ -421,6 +510,7 @@ function normalizeUsersStore($data): array
                     : usernameKey($username),
                 'passwordHash' => $hash,
                 'role' => $role,
+                'passkeys' => normalizePasskeys(isset($user['passkeys']) ? $user['passkeys'] : []),
                 'createdAt' => (isset($user['createdAt']) && is_string($user['createdAt']))
                     ? $user['createdAt']
                     : date('c'),
@@ -482,6 +572,7 @@ function ensureUsersFile(): void
         'usernameKey' => usernameKey(ADMIN_USERNAME),
         'passwordHash' => hashPassword(ADMIN_PASSWORD),
         'role' => 'admin',
+        'passkeys' => [],
         'createdAt' => date('c'),
         'lastLoginAt' => '',
     ];
@@ -548,6 +639,7 @@ function registerUser(array $body): array
         'usernameKey' => usernameKey($username),
         'passwordHash' => hashPassword($password),
         'role' => 'user',
+        'passkeys' => [],
         'createdAt' => date('c'),
         'lastLoginAt' => date('c'),
     ];
@@ -656,6 +748,630 @@ function changePassword(array $body): array
 
     session_regenerate_id(true);
     return ['changed' => true];
+}
+
+/* =============================================================
+   Apple 通行密钥（WebAuthn / Passkey）
+   ============================================================= */
+
+/** Base64URL 编码 */
+function base64urlEncode(string $data): string
+{
+    return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+}
+
+/** Base64URL 解码 */
+function base64urlDecode(string $value): string
+{
+    $value = strtr($value, '-_', '+/');
+    $padding = strlen($value) % 4;
+    if ($padding !== 0) {
+        $value .= str_repeat('=', 4 - $padding);
+    }
+    $decoded = base64_decode($value, true);
+    if ($decoded === false) {
+        throw new ApiError('通行密钥数据编码无效', 400);
+    }
+    return $decoded;
+}
+
+/** 最小 CBOR 解码器，用于解析 WebAuthn 的认证数据 */
+function cborDecode(string $data, int &$offset = 0)
+{
+    $length = strlen($data);
+    if ($offset >= $length) {
+        throw new ApiError('通行密钥 CBOR 数据不完整', 400);
+    }
+
+    $initial = ord($data[$offset]);
+    $offset += 1;
+    $major = $initial >> 5;
+    $info = $initial & 0x1F;
+
+    if ($info < 24) {
+        $value = $info;
+    } elseif ($info === 24) {
+        if ($offset + 1 > $length) {
+            throw new ApiError('通行密钥 CBOR 数据不完整', 400);
+        }
+        $value = ord($data[$offset]);
+        $offset += 1;
+    } elseif ($info === 25) {
+        if ($offset + 2 > $length) {
+            throw new ApiError('通行密钥 CBOR 数据不完整', 400);
+        }
+        $value = unpack('n', substr($data, $offset, 2))[1];
+        $offset += 2;
+    } elseif ($info === 26) {
+        if ($offset + 4 > $length) {
+            throw new ApiError('通行密钥 CBOR 数据不完整', 400);
+        }
+        $value = unpack('N', substr($data, $offset, 4))[1];
+        $offset += 4;
+    } elseif ($info === 27) {
+        if ($offset + 8 > $length) {
+            throw new ApiError('通行密钥 CBOR 数据不完整', 400);
+        }
+        $value = unpack('J', substr($data, $offset, 8))[1];
+        $offset += 8;
+    } else {
+        throw new ApiError('不支持的 CBOR 数据类型', 400);
+    }
+
+    switch ($major) {
+        case 0:
+            return $value;
+        case 1:
+            return -1 - $value;
+        case 2:
+        case 3:
+            if ($offset + $value > $length) {
+                throw new ApiError('通行密钥 CBOR 数据不完整', 400);
+            }
+            $text = substr($data, $offset, $value);
+            $offset += $value;
+            return $text;
+        case 4:
+            $array = [];
+            for ($i = 0; $i < $value; $i += 1) {
+                $array[] = cborDecode($data, $offset);
+            }
+            return $array;
+        case 5:
+            $map = [];
+            for ($i = 0; $i < $value; $i += 1) {
+                $key = cborDecode($data, $offset);
+                $map[$key] = cborDecode($data, $offset);
+            }
+            return $map;
+        case 6:
+            return cborDecode($data, $offset);
+        case 7:
+            if ($info === 20) return false;
+            if ($info === 21) return true;
+            if ($info === 22) return null;
+            throw new ApiError('不支持的 CBOR 简单值', 400);
+    }
+
+    throw new ApiError('无法解析 CBOR 数据', 400);
+}
+
+/** DER 长度编码 */
+function derLength(int $length): string
+{
+    if ($length < 0x80) {
+        return chr($length);
+    }
+    $bytes = '';
+    while ($length > 0) {
+        $bytes = chr($length & 0xFF) . $bytes;
+        $length >>= 8;
+    }
+    return chr(0x80 | strlen($bytes)) . $bytes;
+}
+
+/** DER TLV */
+function derTag(int $tag, string $content): string
+{
+    return chr($tag) . derLength(strlen($content)) . $content;
+}
+
+/** DER INTEGER */
+function derInteger(string $value): string
+{
+    $value = ltrim($value, "\x00");
+    if ($value === '') {
+        $value = "\x00";
+    }
+    if ((ord($value[0]) & 0x80) !== 0) {
+        $value = "\x00" . $value;
+    }
+    return derTag(0x02, $value);
+}
+
+/** 把 COSE 公钥转换为 PEM，供 OpenSSL 验签 */
+function coseToPem(array $cose): string
+{
+    $kty = isset($cose[1]) ? (int) $cose[1] : 0;
+
+    if ($kty === 2) {
+        $crv = isset($cose[-1]) ? (int) $cose[-1] : 0;
+        $x = isset($cose[-2]) && is_string($cose[-2]) ? $cose[-2] : '';
+        $y = isset($cose[-3]) && is_string($cose[-3]) ? $cose[-3] : '';
+        if ($crv !== 1 || $x === '' || $y === '' || strlen($x) > 32 || strlen($y) > 32) {
+            throw new ApiError('不支持的通行密钥椭圆曲线', 400);
+        }
+        $point = "\x04" . str_pad($x, 32, "\x00", STR_PAD_LEFT) . str_pad($y, 32, "\x00", STR_PAD_LEFT);
+        $algorithm = derTag(
+            0x30,
+            "\x06\x07\x2A\x86\x48\xCE\x3D\x02\x01" . "\x06\x08\x2A\x86\x48\xCE\x3D\x03\x01\x07"
+        );
+        $spki = derTag(0x30, $algorithm . derTag(0x03, "\x00" . $point));
+    } elseif ($kty === 3) {
+        $modulus = isset($cose[-1]) && is_string($cose[-1]) ? $cose[-1] : '';
+        $exponent = isset($cose[-2]) && is_string($cose[-2]) ? $cose[-2] : '';
+        if ($modulus === '' || $exponent === '') {
+            throw new ApiError('通行密钥 RSA 公钥无效', 400);
+        }
+        $algorithm = derTag(0x30, "\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x01\x01\x05\x00");
+        $rsaKey = derTag(0x30, derInteger($modulus) . derInteger($exponent));
+        $spki = derTag(0x30, $algorithm . derTag(0x03, "\x00" . $rsaKey));
+    } else {
+        throw new ApiError('不支持的通行密钥公钥类型', 400);
+    }
+
+    $pem = chunk_split(base64_encode($spki), 64, "\n");
+    return "-----BEGIN PUBLIC KEY-----\n" . $pem . "-----END PUBLIC KEY-----\n";
+}
+
+/** 解析 WebAuthn authenticatorData */
+function parseAuthenticatorData(string $authData): array
+{
+    $length = strlen($authData);
+    if ($length < 37) {
+        throw new ApiError('通行密钥认证数据不完整', 400);
+    }
+
+    $result = [
+        'rpIdHash' => substr($authData, 0, 32),
+        'flags' => ord($authData[32]),
+        'signCount' => (int) unpack('N', substr($authData, 33, 4))[1],
+        'credentialId' => null,
+        'cose' => null,
+        'coseBytes' => null,
+    ];
+
+    if (($result['flags'] & 0x40) !== 0) {
+        if ($length < 55) {
+            throw new ApiError('通行密钥认证数据不完整', 400);
+        }
+        $offset = 37 + 16;
+        $credentialLength = (int) unpack('n', substr($authData, $offset, 2))[1];
+        $offset += 2;
+        if ($credentialLength < 1 || $offset + $credentialLength > $length) {
+            throw new ApiError('通行密钥凭据 ID 无效', 400);
+        }
+        $result['credentialId'] = substr($authData, $offset, $credentialLength);
+        $offset += $credentialLength;
+
+        $start = $offset;
+        $cose = cborDecode($authData, $offset);
+        if (!is_array($cose)) {
+            throw new ApiError('通行密钥公钥格式无效', 400);
+        }
+        $result['cose'] = $cose;
+        $result['coseBytes'] = substr($authData, $start, $offset - $start);
+    }
+
+    return $result;
+}
+
+/** 当前站点 RP ID */
+function webauthnRpId(): string
+{
+    $host = isset($_SERVER['HTTP_HOST']) ? (string) $_SERVER['HTTP_HOST'] : 'localhost';
+    $host = strtolower((string) preg_replace('/:\d+$/', '', $host));
+    return $host !== '' ? $host : 'localhost';
+}
+
+/** 当前请求的来源 */
+function webauthnOrigin(): string
+{
+    if (!empty($_SERVER['HTTP_ORIGIN'])) {
+        return rtrim((string) $_SERVER['HTTP_ORIGIN'], '/');
+    }
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = isset($_SERVER['HTTP_HOST']) ? (string) $_SERVER['HTTP_HOST'] : 'localhost';
+    return $scheme . '://' . $host;
+}
+
+/** 写入一次性挑战 */
+function webauthnSetChallenge(string $type, string $uid = ''): string
+{
+    $challenge = base64urlEncode(random_bytes(32));
+    $_SESSION['webauthn'] = [
+        'challenge' => $challenge,
+        'type' => $type,
+        'uid' => $uid,
+        'expires' => time() + WEBAUTHN_CHALLENGE_TTL,
+    ];
+    return $challenge;
+}
+
+/** 取出并消费一次性挑战 */
+function webauthnTakeChallenge(string $type, string $uid = ''): string
+{
+    $state = (isset($_SESSION['webauthn']) && is_array($_SESSION['webauthn']))
+        ? $_SESSION['webauthn']
+        : null;
+    unset($_SESSION['webauthn']);
+
+    if ($state === null) {
+        throw new ApiError('通行密钥验证已过期，请重试', 401);
+    }
+    if ((string) ($state['type'] ?? '') !== $type) {
+        throw new ApiError('通行密钥验证类型不匹配', 400);
+    }
+    if (time() > (int) ($state['expires'] ?? 0)) {
+        throw new ApiError('通行密钥验证已过期，请重试', 401);
+    }
+    if ($uid !== '' && (string) ($state['uid'] ?? '') !== $uid) {
+        throw new ApiError('账号状态已变化，请重试', 401);
+    }
+    return (string) $state['challenge'];
+}
+
+/** 校验 clientDataJSON */
+function webauthnCheckClientData(string $encodedClientData, string $type, string $challenge): void
+{
+    $data = json_decode(base64urlDecode($encodedClientData), true);
+    if (!is_array($data)) {
+        throw new ApiError('通行密钥客户端数据无效', 400);
+    }
+    if ((string) ($data['type'] ?? '') !== $type) {
+        throw new ApiError('通行密钥类型不匹配', 400);
+    }
+    if ((string) ($data['challenge'] ?? '') !== $challenge) {
+        throw new ApiError('通行密钥挑战不匹配', 400);
+    }
+    if (!empty($data['crossOrigin'])) {
+        throw new ApiError('不支持跨站通行密钥', 400);
+    }
+
+    $origin = webauthnOrigin();
+    $originHost = strtolower((string) parse_url($origin, PHP_URL_HOST));
+    $originScheme = strtolower((string) parse_url($origin, PHP_URL_SCHEME));
+    if ($originHost !== webauthnRpId()) {
+        throw new ApiError('通行密钥域名不匹配', 400);
+    }
+    if ($originScheme !== 'https' && webauthnRpId() !== 'localhost' && webauthnRpId() !== '127.0.0.1') {
+        throw new ApiError('通行密钥需要 HTTPS 环境', 400);
+    }
+    if ((string) ($data['origin'] ?? '') !== $origin) {
+        throw new ApiError('通行密钥来源不匹配', 400);
+    }
+}
+
+/** 查找凭据 */
+function findPasskey(array $store, string $credentialId): ?array
+{
+    foreach ($store['users'] as $user) {
+        foreach ($user['passkeys'] as $passkey) {
+            if ($passkey['id'] === $credentialId) {
+                return ['user' => $user, 'passkey' => $passkey];
+            }
+        }
+    }
+    return null;
+}
+
+/** 通行密钥的公开元数据 */
+function passkeyMeta(array $passkey): array
+{
+    return [
+        'id' => $passkey['id'],
+        'label' => $passkey['label'],
+        'transports' => $passkey['transports'],
+        'createdAt' => $passkey['createdAt'],
+    ];
+}
+
+function passkeyListForUser(array $user): array
+{
+    $result = [];
+    foreach ($user['passkeys'] as $passkey) {
+        $result[] = passkeyMeta($passkey);
+    }
+    return $result;
+}
+
+/** 注册通行密钥：生成选项 */
+function passkeyRegisterOptions(): array
+{
+    $user = requireLogin();
+    $challenge = webauthnSetChallenge('register', $user['id']);
+
+    $exclude = [];
+    foreach ($user['passkeys'] as $passkey) {
+        $exclude[] = [
+            'type' => 'public-key',
+            'id' => $passkey['id'],
+            'transports' => $passkey['transports'],
+        ];
+    }
+
+    return [
+        'challenge' => $challenge,
+        'rp' => ['id' => webauthnRpId(), 'name' => 'Schedule'],
+        'user' => [
+            'id' => base64urlEncode($user['id']),
+            'name' => $user['username'],
+            'displayName' => $user['username'],
+        ],
+        'pubKeyCredParams' => [
+            ['type' => 'public-key', 'alg' => -7],
+            ['type' => 'public-key', 'alg' => -257],
+        ],
+        'timeout' => WEBAUTHN_TIMEOUT,
+        'attestation' => 'none',
+        'authenticatorSelection' => [
+            'authenticatorAttachment' => 'platform',
+            'residentKey' => 'required',
+            'userVerification' => 'preferred',
+        ],
+        'excludeCredentials' => $exclude,
+    ];
+}
+
+/** 注册通行密钥：校验并保存 */
+function passkeyRegister(array $body): array
+{
+    $user = requireLogin();
+    $credentialId = isset($body['credentialId']) ? trim((string) $body['credentialId']) : '';
+    $clientDataJSON = isset($body['clientDataJSON']) ? (string) $body['clientDataJSON'] : '';
+    $attestationObject = isset($body['attestationObject']) ? (string) $body['attestationObject'] : '';
+
+    if ($credentialId === '' || $clientDataJSON === '' || $attestationObject === '') {
+        throw new ApiError('通行密钥数据不完整', 422);
+    }
+    if (count($user['passkeys']) >= WEBAUTHN_MAX_PASSKEYS) {
+        throw new ApiError('通行密钥数量已达上限', 422);
+    }
+
+    $challenge = webauthnTakeChallenge('register', $user['id']);
+    webauthnCheckClientData($clientDataJSON, 'webauthn.create', $challenge);
+
+    $attestationRaw = base64urlDecode($attestationObject);
+    $offset = 0;
+    $attestation = cborDecode($attestationRaw, $offset);
+    if (!is_array($attestation) || !isset($attestation['authData']) || !is_string($attestation['authData'])) {
+        throw new ApiError('通行密钥注册数据无效', 400);
+    }
+
+    $authData = parseAuthenticatorData($attestation['authData']);
+    if (!hash_equals(hash('sha256', webauthnRpId(), true), $authData['rpIdHash'])) {
+        throw new ApiError('通行密钥域名不匹配', 400);
+    }
+    if (($authData['flags'] & 0x01) === 0) {
+        throw new ApiError('通行密钥未完成用户验证', 400);
+    }
+    if (($authData['flags'] & 0x40) === 0 || $authData['credentialId'] === null || !is_array($authData['cose'])) {
+        throw new ApiError('通行密钥缺少凭据数据', 400);
+    }
+
+    $actualId = base64urlEncode((string) $authData['credentialId']);
+    if (!hash_equals($actualId, $credentialId)) {
+        throw new ApiError('通行密钥凭据 ID 不匹配', 400);
+    }
+
+    $alg = isset($authData['cose'][3]) ? (int) $authData['cose'][3] : 0;
+    if ($alg !== -7 && $alg !== -257) {
+        throw new ApiError('不支持的通行密钥算法', 400);
+    }
+    coseToPem($authData['cose']); // 提前校验公钥是否可解析
+
+    $store = loadUsersStore();
+    if (findPasskey($store, $credentialId) !== null) {
+        throw new ApiError('该通行密钥已注册', 409);
+    }
+
+    $label = isset($body['label']) && is_string($body['label'])
+        ? limitText(trim($body['label']), 30)
+        : '';
+    if ($label === '') {
+        $label = 'Apple 通行密钥';
+    }
+
+    $transports = [];
+    if (isset($body['transports']) && is_array($body['transports'])) {
+        foreach ($body['transports'] as $transport) {
+            if (is_string($transport) && $transport !== '') {
+                $transports[] = limitText(trim($transport), 20);
+            }
+        }
+    }
+    $transports = array_slice(array_values(array_unique($transports)), 0, 6);
+
+    $passkey = [
+        'id' => $credentialId,
+        'publicKey' => base64urlEncode((string) $authData['coseBytes']),
+        'alg' => $alg,
+        'signCount' => (int) $authData['signCount'],
+        'label' => $label,
+        'transports' => $transports,
+        'createdAt' => date('c'),
+    ];
+
+    $outcome = mutateUsers(function (array &$store) use ($user, $passkey): array {
+        foreach ($store['users'] as $index => $item) {
+            if ($item['id'] === $user['id']) {
+                if (count($item['passkeys']) >= WEBAUTHN_MAX_PASSKEYS) {
+                    throw new ApiError('通行密钥数量已达上限', 422);
+                }
+                $store['users'][$index]['passkeys'][] = $passkey;
+                return $store['users'][$index];
+            }
+        }
+        throw new ApiError('账号不存在', 401);
+    });
+
+    return [
+        'passkeys' => passkeyListForUser($outcome['result']),
+        'passkey' => passkeyMeta($passkey),
+    ];
+}
+
+/** 通行密钥登录：生成选项 */
+function passkeyLoginOptions(): array
+{
+    $challenge = webauthnSetChallenge('login');
+    return [
+        'challenge' => $challenge,
+        'rpId' => webauthnRpId(),
+        'timeout' => WEBAUTHN_TIMEOUT,
+        'userVerification' => 'preferred',
+        'allowCredentials' => [],
+    ];
+}
+
+/** 通行密钥登录：验签并建立会话 */
+function passkeyLogin(array $body): array
+{
+    $credentialId = isset($body['credentialId']) ? trim((string) $body['credentialId']) : '';
+    $clientDataJSON = isset($body['clientDataJSON']) ? (string) $body['clientDataJSON'] : '';
+    $authenticatorData = isset($body['authenticatorData']) ? (string) $body['authenticatorData'] : '';
+    $signature = isset($body['signature']) ? (string) $body['signature'] : '';
+
+    if ($credentialId === '' || $clientDataJSON === '' || $authenticatorData === '' || $signature === '') {
+        throw new ApiError('通行密钥数据不完整', 422);
+    }
+
+    $challenge = webauthnTakeChallenge('login');
+    webauthnCheckClientData($clientDataJSON, 'webauthn.get', $challenge);
+
+    $authDataRaw = base64urlDecode($authenticatorData);
+    $authData = parseAuthenticatorData($authDataRaw);
+    if (!hash_equals(hash('sha256', webauthnRpId(), true), $authData['rpIdHash'])) {
+        throw new ApiError('通行密钥域名不匹配', 400);
+    }
+    if (($authData['flags'] & 0x01) === 0) {
+        throw new ApiError('通行密钥未完成用户验证', 400);
+    }
+
+    $store = loadUsersStore();
+    $found = findPasskey($store, $credentialId);
+    if ($found === null) {
+        throw new ApiError('未找到该通行密钥，请先用密码登录并添加', 401);
+    }
+
+    $user = $found['user'];
+    $passkey = $found['passkey'];
+
+    $publicKeyOffset = 0;
+    $cose = cborDecode(base64urlDecode($passkey['publicKey']), $publicKeyOffset);
+    if (!is_array($cose)) {
+        throw new ApiError('通行密钥公钥无效', 400);
+    }
+    if (isset($cose[3]) && (int) $cose[3] !== (int) $passkey['alg']) {
+        throw new ApiError('通行密钥算法不匹配', 400);
+    }
+
+    $pem = coseToPem($cose);
+    $publicKey = @openssl_pkey_get_public($pem);
+    if ($publicKey === false) {
+        throw new ApiError('通行密钥公钥无法解析', 400);
+    }
+
+    $clientDataHash = hash('sha256', base64urlDecode($clientDataJSON), true);
+    $verify = @openssl_verify(
+        $authDataRaw . $clientDataHash,
+        base64urlDecode($signature),
+        $publicKey,
+        OPENSSL_ALGO_SHA256
+    );
+    if ($verify !== 1) {
+        throw new ApiError('通行密钥验证失败', 401);
+    }
+
+    $newCount = (int) $authData['signCount'];
+    $storedCount = (int) $passkey['signCount'];
+    if ($storedCount > 0 && $newCount > 0 && $newCount <= $storedCount) {
+        throw new ApiError('通行密钥计数器异常', 401);
+    }
+
+    if (!empty($body['userHandle'])) {
+        $handle = base64urlDecode((string) $body['userHandle']);
+        if (!hash_equals($user['id'], $handle)) {
+            throw new ApiError('通行密钥账号不匹配', 401);
+        }
+    }
+
+    $outcome = mutateUsers(function (array &$store) use ($user, $credentialId, $newCount): array {
+        foreach ($store['users'] as $index => $item) {
+            if ($item['id'] !== $user['id']) {
+                continue;
+            }
+            foreach ($item['passkeys'] as $keyIndex => $itemPasskey) {
+                if ($itemPasskey['id'] === $credentialId) {
+                    $store['users'][$index]['passkeys'][$keyIndex]['signCount'] = max(
+                        (int) $itemPasskey['signCount'],
+                        $newCount
+                    );
+                    $store['users'][$index]['lastLoginAt'] = date('c');
+                    return $store['users'][$index];
+                }
+            }
+        }
+        throw new ApiError('通行密钥已失效', 401);
+    });
+
+    $updatedUser = $outcome['result'];
+    ensureUserDataFiles($updatedUser);
+    session_regenerate_id(true);
+    $_SESSION['uid'] = $updatedUser['id'];
+    return safeUser($updatedUser);
+}
+
+/** 当前账号的通行密钥列表 */
+function passkeyList(): array
+{
+    $user = requireLogin();
+    return passkeyListForUser($user);
+}
+
+/** 删除当前账号的一个通行密钥 */
+function passkeyDelete(array $body): array
+{
+    $id = isset($body['id']) ? trim((string) $body['id']) : '';
+    if ($id === '') {
+        throw new ApiError('缺少通行密钥 ID', 422);
+    }
+
+    $user = requireLogin();
+    $outcome = mutateUsers(function (array &$store) use ($user, $id): array {
+        foreach ($store['users'] as $index => $item) {
+            if ($item['id'] !== $user['id']) {
+                continue;
+            }
+            $remaining = [];
+            $found = false;
+            foreach ($item['passkeys'] as $passkey) {
+                if ($passkey['id'] === $id) {
+                    $found = true;
+                    continue;
+                }
+                $remaining[] = $passkey;
+            }
+            if (!$found) {
+                throw new ApiError('未找到该通行密钥', 404);
+            }
+            $store['users'][$index]['passkeys'] = $remaining;
+            return $store['users'][$index];
+        }
+        throw new ApiError('账号不存在', 401);
+    });
+
+    return ['passkeys' => passkeyListForUser($outcome['result'])];
 }
 
 /* =============================================================
