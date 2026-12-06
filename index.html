@@ -44,7 +44,6 @@
   --glass-bg: rgba(255, 253, 250, 0.56);
   --glass-bg-strong: rgba(255, 253, 250, 0.78);
   --glass-line: rgba(30, 28, 23, 0.12);
-  --wallpaper-scrim: rgba(247, 243, 236, 0.28);
 
   /* 页面首屏布局 */
   --page-top: 32px;
@@ -169,7 +168,6 @@
   --glass-bg: rgba(30, 28, 25, 0.48);
   --glass-bg-strong: rgba(24, 23, 20, 0.78);
   --glass-line: rgba(255, 252, 245, 0.14);
-  --wallpaper-scrim: rgba(0, 0, 0, 0.40);
   color-scheme: dark;
 }
 
@@ -1877,14 +1875,15 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   background-image: none;
 }
 
-/* 固定图层：壁纸不随页面滚动 */
+/* 固定图层：壁纸不随页面滚动，不叠加任何明暗遮罩 */
 [data-wallpaper="on"] body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-image);
+  background-color: transparent;
+  background-image: var(--wallpaper-image);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
