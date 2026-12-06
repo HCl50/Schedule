@@ -2305,8 +2305,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   .home-top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     gap: 20px;
     align-items: stretch;
+    min-height: calc(100vh - var(--page-top) - var(--stack-gap));
+    min-height: calc(100dvh - var(--page-top) - var(--stack-gap));
   }
   .home-hero { display: contents; }
   .home-top .app-bar {
@@ -2323,11 +2326,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     grid-row: 2;
     grid-template-columns: 1fr;
     gap: 16px;
-    margin-top: 0;
-  }
-  .home-top .fortune-panel {
-    grid-column: 1 / -1;
-    grid-row: 3;
     margin-top: 0;
   }
 }
@@ -2534,6 +2532,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     <ul class="todo-list" id="todoList"></ul>
   </section>
 
+  </div>
+
   <!-- ========== 每日一签 ========== -->
   <section class="fortune-panel panel reveal reveal--3" aria-labelledby="fortuneTitle">
     <div class="section-head">
@@ -2553,8 +2553,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       </button>
     </div>
   </section>
-
-  </div>
 
   <!-- ========== 完整周课程表 ========== -->
   <section class="week panel reveal reveal--4" aria-labelledby="weekTitle">
