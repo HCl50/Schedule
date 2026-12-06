@@ -40,10 +40,14 @@
   --shadow-panel: -8px 0 40px rgba(20, 19, 16, 0.12);
 
   /* 必应每日壁纸：毛玻璃卡片与遮罩 */
-  --glass-bg: rgba(255, 253, 250, 0.66);
-  --glass-bg-strong: rgba(255, 253, 250, 0.84);
+  --glass-bg: rgba(255, 253, 250, 0.56);
+  --glass-bg-strong: rgba(255, 253, 250, 0.78);
   --glass-line: rgba(30, 28, 23, 0.12);
-  --wallpaper-scrim: rgba(247, 243, 236, 0.30);
+  --wallpaper-scrim: rgba(247, 243, 236, 0.28);
+
+  /* 页面首屏布局 */
+  --page-top: 32px;
+  --stack-gap: 20px;
 
   --radius-xl: 28px;
   --radius-lg: 20px;
@@ -161,10 +165,10 @@
   --shadow-panel: -8px 0 40px rgba(0, 0, 0, 0.55);
   --danger: #E08A7C;
   --danger-soft: #3A2420;
-  --glass-bg: rgba(30, 28, 25, 0.58);
-  --glass-bg-strong: rgba(24, 23, 20, 0.84);
+  --glass-bg: rgba(30, 28, 25, 0.48);
+  --glass-bg-strong: rgba(24, 23, 20, 0.78);
   --glass-line: rgba(255, 252, 245, 0.14);
-  --wallpaper-scrim: rgba(0, 0, 0, 0.42);
+  --wallpaper-scrim: rgba(0, 0, 0, 0.40);
   color-scheme: dark;
 }
 
@@ -359,9 +363,40 @@ svg { display: block; }
    页面骨架
    ============================================================= */
 .page {
+  position: relative;
+  z-index: 1;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 32px 32px 64px;
+  padding: var(--page-top) 32px 64px;
+}
+
+/* 首屏：问候语居中，主状态卡片贴近视窗底部，下一张卡片恰好留在折叠线外 */
+.home-hero {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--page-top) - var(--stack-gap));
+  min-height: calc(100dvh - var(--page-top) - var(--stack-gap));
+}
+
+.home-hero .app-bar {
+  position: relative;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  margin-bottom: 0;
+}
+
+.home-hero .brand {
+  align-items: center;
+  max-width: 640px;
+  text-align: center;
+}
+
+.home-hero .app-bar-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
 }
 
 /* 入场：一次轻量的淡入上移，各区块错开少许 */
@@ -1788,11 +1823,25 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
    ============================================================= */
 [data-wallpaper="on"] body {
   background-color: var(--paper);
+  background-image: none;
+}
+
+/* 固定图层：壁纸不随页面滚动 */
+[data-wallpaper="on"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
   background-image: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-image);
   background-size: cover;
   background-position: center;
-  background-attachment: fixed;
   background-repeat: no-repeat;
+}
+
+/* 壁纸模式下副标题是图片描述，不使用诗句的斜体 */
+[data-wallpaper="on"] .poem {
+  font-style: normal;
 }
 
 [data-wallpaper="on"] .panel,
@@ -1806,8 +1855,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 [data-wallpaper="on"] .time-picker {
   background: var(--glass-bg);
   border-color: var(--glass-line);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
-  backdrop-filter: blur(20px) saturate(1.5);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
 }
 
 [data-wallpaper="on"] .panel {
@@ -1821,8 +1870,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 
 [data-wallpaper="on"] .settings-page {
   background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(26px) saturate(1.4);
-  backdrop-filter: blur(26px) saturate(1.4);
+  -webkit-backdrop-filter: blur(30px) saturate(1.5);
+  backdrop-filter: blur(30px) saturate(1.5);
 }
 
 [data-wallpaper="on"] .settings-bar {
@@ -1869,7 +1918,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 }
 
 @media (max-width: 720px) {
-  .page { padding: 20px 16px 48px; }
+  :root { --page-top: 20px; }
+  .page { padding: var(--page-top) 16px 48px; }
   .app-bar { margin-bottom: 20px; }
   .greeting { font-size: 21px; }
   .poem { font-size: 12.5px; }
@@ -1941,6 +1991,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 <body>
 <div class="page">
 
+  <div class="home-hero">
+
   <!-- ========== 顶栏：问候语 + 每日诗句 ========== -->
   <header class="app-bar">
     <div class="brand">
@@ -2001,6 +2053,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       </div>
     </div>
   </section>
+
+  </div>
 
   <!-- ========== 待办事项 ========== -->
   <section class="todo-panel panel reveal reveal--2" aria-labelledby="todoTitle">
@@ -2534,8 +2588,15 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     if (el.greeting.textContent !== text) el.greeting.textContent = text;
   }
 
-  /** 渲染每日诗句（空串时由 CSS :empty 隐藏） */
-  function renderPoem(text) {
+  /** 顶栏副标题：普通模式显示每日诗句，壁纸模式显示图片描述（空串时由 CSS :empty 隐藏） */
+  function renderHeroSubtitle() {
+    let text = '';
+    if (state.profile.wallpaper) {
+      const wallpaper = state.wallpaper;
+      text = wallpaper ? (wallpaper.copyright || wallpaper.title || '') : '';
+    } else {
+      text = state.profile.poem.text || '';
+    }
     if (el.poemText.textContent !== text) el.poemText.textContent = text;
   }
 
@@ -3662,6 +3723,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     }
 
     applyMonetPalette();
+    renderHeroSubtitle();
     renderWallpaperMeta();
   }
 
@@ -3834,14 +3896,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   function ensureDailyPoem(force) {
     const poems = state.profile.poems;
     if (!poems.length) {
-      renderPoem('');
+      renderHeroSubtitle();
       return;
     }
 
     const today = toDateKey(new Date());
     const saved = state.profile.poem;
     if (!force && saved.date === today && poems.indexOf(saved.text) !== -1) {
-      renderPoem(saved.text);
+      renderHeroSubtitle();
       return;
     }
 
@@ -3851,7 +3913,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     const text = source[Math.floor(Math.random() * source.length)];
 
     state.profile.poem = { date: today, text: text };
-    renderPoem(text);
+    renderHeroSubtitle();
 
     apiRequest('saveProfile', { method: 'POST', body: { poem: state.profile.poem } })
       .catch(function () { /* 写入失败时保留本地展示 */ });
