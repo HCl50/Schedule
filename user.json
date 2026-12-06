@@ -2,6 +2,8 @@
     "name": "HCl",
     "theme": "moss",
     "colorMode": "system",
+    "wallpaper": false,
+    "showSeconds": false,
     "poem": {
         "date": "",
         "text": ""

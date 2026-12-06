@@ -11,14 +11,15 @@
  *   POST addTodo       新增提醒        { text }
  *   POST toggleTodo    勾选/取消提醒    { id, done }
  *   POST deleteTodo    删除提醒        { id }
- *   GET  getProfile    读取用户信息（用户名 / 配色 / 诗句，不存在时自动创建）
- *   POST saveProfile   增量更新用户信息 { name?, theme?, colorMode?, poems?, poem? }
+ *   GET  getProfile    读取用户信息（用户名 / 配色 / 诗句 / 显示选项，不存在时自动创建）
+ *   POST saveProfile   增量更新用户信息 { name?, theme?, colorMode?, poems?, poem?, wallpaper?, showSeconds? }
+ *   GET  getWallpaper  读取 wallpaper.php 生成的必应每日壁纸与莫奈配色（尚未生成时返回 null）
  *
- * 数据文件：同目录 schedule.json（课程 / 日程 / 提醒）与 user.json（用户信息），
- * 需保证 PHP 对该目录有写权限。
+ * 数据文件：同目录 schedule.json（课程 / 日程 / 提醒）、user.json（用户信息）与
+ * wallpaper.json（每日壁纸与配色），需保证 PHP 对该目录有写权限。
  * 安全提示：
- *   - 脚本会在首次初始化时写入 .htaccess，禁止 Apache 直接访问这两个 JSON 文件；
- *   - 若使用 Nginx，请在站点配置中拒绝 /schedule.json 与 /user.json 的请求；
+ *   - 脚本会在首次初始化时写入 .htaccess，禁止 Apache 直接访问这三个 JSON 文件；
+ *   - 若使用 Nginx，请在站点配置中拒绝 /schedule.json、/user.json 与 /wallpaper.json 的请求；
  *   - PHP 内置服务器（php -S）不读取 .htaccess，仅适合本地调试；
  *   - 更彻底的做法是把目录放到 Web 根目录之外（此时请同步修改 DATA_FILE / PROFILE_FILE）。
  */
@@ -27,8 +28,10 @@ declare(strict_types=1);
 
 /** 课程数据文件路径 */
 const DATA_FILE = __DIR__ . '/schedule.json';
-/** 用户信息文件路径（用户名、配色、诗句） */
+/** 用户信息文件路径（用户名、配色、诗句、显示选项） */
 const PROFILE_FILE = __DIR__ . '/user.json';
+/** 每日壁纸与配色文件路径（由 wallpaper.php 生成） */
+const WALLPAPER_FILE = __DIR__ . '/wallpaper.json';
 /** 上传 CSV 的大小上限（1 MB） */
 const MAX_CSV_BYTES = 1048576;
 /** 默认星期列 */
@@ -87,6 +90,9 @@ try {
    ============================================================= */
 function dispatch(): void
 {
+    // 每次请求都确认数据文件受保护，兼容已有部署升级后新增 wallpaper.json 的情况
+    protectDataFile();
+
     $action = isset($_GET['action']) ? (string) $_GET['action'] : '';
 
     switch ($action) {
@@ -148,6 +154,11 @@ function dispatch(): void
         case 'saveProfile':
             requireMethod('POST');
             respond(['ok' => true, 'data' => saveProfilePatch(jsonBody())]);
+            break;
+
+        case 'getWallpaper':
+            requireMethod('GET');
+            respond(['ok' => true, 'data' => loadWallpaper()]);
             break;
 
         default:
@@ -255,11 +266,11 @@ function protectDataFile(): void
 {
     $htaccess = __DIR__ . '/.htaccess';
     $existing = @file_get_contents($htaccess);
-    if ($existing !== false && strpos($existing, 'user.json') !== false) {
+    if ($existing !== false && strpos($existing, 'wallpaper.json') !== false) {
         return;
     }
     // 单引号保留正则里的反斜杠
-    $rules = '<FilesMatch "^(schedule|user)\.json$">' . "\n"
+    $rules = '<FilesMatch "^(schedule|user|wallpaper)\.json$">' . "\n"
         . "  <IfModule mod_authz_core.c>\n"
         . "    Require all denied\n"
         . "  </IfModule>\n"
@@ -268,6 +279,10 @@ function protectDataFile(): void
         . "    Deny from all\n"
         . "  </IfModule>\n"
         . "</FilesMatch>\n";
+    // 已有自定义规则时追加，避免覆盖
+    if ($existing !== false && trim($existing) !== '') {
+        $rules = rtrim($existing) . "\n\n" . $rules;
+    }
     @file_put_contents($htaccess, $rules, LOCK_EX);
 }
 
@@ -817,6 +832,8 @@ function defaultProfile(): array
         'name' => DEFAULT_USER_NAME,
         'theme' => 'moss',
         'colorMode' => 'system',
+        'wallpaper' => false,
+        'showSeconds' => false,
         'poem' => ['date' => '', 'text' => ''],
         'poems' => DEFAULT_POEMS,
         'updatedAt' => date('c'),
@@ -870,6 +887,8 @@ function normalizeProfile(array $data): array
         'name' => limitText($name, 20),
         'theme' => $theme,
         'colorMode' => $colorMode,
+        'wallpaper' => isset($data['wallpaper']) ? (bool) $data['wallpaper'] : false,
+        'showSeconds' => isset($data['showSeconds']) ? (bool) $data['showSeconds'] : false,
         'poem' => $poem,
         'poems' => $poems,
         'updatedAt' => (isset($data['updatedAt']) && is_string($data['updatedAt']))
@@ -894,6 +913,71 @@ function loadProfile(): array
     }
 
     return normalizeProfile($data);
+}
+
+/**
+ * 读取 wallpaper.php 生成的每日壁纸数据
+ * 文件不存在或内容不可用时返回 null，前端会回退到普通主题
+ */
+function loadWallpaper(): ?array
+{
+    if (!is_file(WALLPAPER_FILE)) {
+        return null;
+    }
+
+    $raw = @file_get_contents(WALLPAPER_FILE);
+    if ($raw === false || trim($raw) === '') {
+        return null;
+    }
+
+    $data = json_decode($raw, true);
+    if (!is_array($data)) {
+        return null;
+    }
+
+    $url = (isset($data['url']) && is_string($data['url'])) ? trim($data['url']) : '';
+    $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+    if ($url === '' || !in_array($scheme, ['http', 'https'], true)) {
+        return null;
+    }
+
+    return [
+        'version' => 1,
+        'date' => (isset($data['date']) && is_string($data['date'])) ? trim($data['date']) : '',
+        'url' => $url,
+        'title' => (isset($data['title']) && is_string($data['title'])) ? trim($data['title']) : '',
+        'copyright' => (isset($data['copyright']) && is_string($data['copyright']))
+            ? trim($data['copyright'])
+            : '',
+        'colors' => normalizeWallpaperColors(isset($data['colors']) ? $data['colors'] : []),
+        'updatedAt' => (isset($data['updatedAt']) && is_string($data['updatedAt']))
+            ? $data['updatedAt']
+            : '',
+    ];
+}
+
+/** 只保留合法的 #RRGGBB 颜色，避免把异常内容写进样式 */
+function normalizeWallpaperColors($colors): array
+{
+    $keys = ['primary', 'primaryHover', 'onPrimary', 'primaryContainer', 'onPrimaryContainer'];
+    $modes = ['light', 'dark'];
+    $result = ['light' => [], 'dark' => []];
+
+    if (!is_array($colors)) {
+        return $result;
+    }
+
+    foreach ($modes as $mode) {
+        $source = (isset($colors[$mode]) && is_array($colors[$mode])) ? $colors[$mode] : [];
+        foreach ($keys as $key) {
+            $value = (isset($source[$key]) && is_string($source[$key])) ? trim($source[$key]) : '';
+            if (preg_match('/^#[0-9A-Fa-f]{6}$/', $value)) {
+                $result[$mode][$key] = $value;
+            }
+        }
+    }
+
+    return $result;
 }
 
 /** 增量更新用户信息：只处理请求体里出现的字段 */
@@ -923,6 +1007,14 @@ function saveProfilePatch(array $patch): array
             throw new ApiError('未知的明暗模式', 422);
         }
         $profile['colorMode'] = $colorMode;
+    }
+
+    if (array_key_exists('wallpaper', $patch)) {
+        $profile['wallpaper'] = (bool) $patch['wallpaper'];
+    }
+
+    if (array_key_exists('showSeconds', $patch)) {
+        $profile['showSeconds'] = (bool) $patch['showSeconds'];
     }
 
     if (array_key_exists('poems', $patch)) {
