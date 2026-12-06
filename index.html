@@ -40,10 +40,11 @@
   --shadow-card: 0 1px 2px rgba(30, 28, 23, 0.04), 0 10px 30px rgba(30, 28, 23, 0.05);
   --shadow-panel: -8px 0 40px rgba(20, 19, 16, 0.12);
 
-  /* 必应每日壁纸：毛玻璃卡片与遮罩 */
+  /* 必应每日壁纸：毛玻璃卡片与统一暗色遮罩（与登录页一致） */
   --glass-bg: rgba(255, 253, 250, 0.56);
   --glass-bg-strong: rgba(255, 253, 250, 0.78);
   --glass-line: rgba(30, 28, 23, 0.12);
+  --wallpaper-scrim: rgba(10, 14, 18, 0.46);
 
   /* 页面首屏布局 */
   --page-top: 32px;
@@ -429,13 +430,13 @@ body.is-ready .reveal--4 { transition-delay: 150ms; }
 }
 
 .greeting {
-  font-size: 24px;
+  font-size: 26.4px;
   font-weight: 500;
   letter-spacing: -0.01em;
 }
 
 .poem {
-  font-size: 13px;
+  font-size: 14.3px;
   font-style: italic;
   font-weight: 400;
   color: var(--ink-3);
@@ -1628,45 +1629,30 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   font-variant-numeric: tabular-nums;
 }
 
-/* 账户：通行密钥列表 */
-.passkey-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 10px;
-}
-
-.passkey-item {
-  display: flex;
+/* 账户：与登录页一致的通行密钥按钮 */
+.btn-passkey {
+  width: 100%;
+  height: 46px;
+  margin-top: 16px;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 6px;
-  border-radius: var(--radius-control);
-  transition: background-color var(--dur) var(--ease);
+  justify-content: center;
+  gap: 9px;
+  border-radius: var(--radius-pill);
+  background: #101010;
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color var(--dur) var(--ease-standard),
+              transform var(--dur-fast) var(--ease),
+              opacity var(--dur) var(--ease);
 }
-.passkey-item:hover { background: var(--tint); }
-
-.passkey-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 13.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.passkey-meta {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.passkey-empty {
-  margin-top: 10px;
-  font-size: 12.5px;
-  color: var(--ink-3);
-}
+.btn-passkey:hover { background: #2A2A2A; }
+.btn-passkey:active { transform: scale(0.985); }
+.btn-passkey:disabled { opacity: 0.65; cursor: default; transform: none; }
+.btn-passkey svg { width: 17px; height: 17px; flex: none; }
+.btn-passkey.is-delete { background: #8E3D33; }
+.btn-passkey.is-delete:hover { background: #A64A3E; }
 
 /* 危险操作按钮 */
 .btn-danger {
@@ -1875,7 +1861,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   background-image: none;
 }
 
-/* 固定图层：壁纸不随页面滚动，不叠加任何明暗遮罩 */
+/* 固定图层：壁纸不随页面滚动；统一使用与登录页一致的暗色遮罩 */
 [data-wallpaper="on"] body::before {
   content: "";
   position: fixed;
@@ -1883,10 +1869,17 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   z-index: 0;
   pointer-events: none;
   background-color: transparent;
-  background-image: var(--wallpaper-image);
+  background-image: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-image);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
+}
+
+/* 壁纸模式下问候语与诗句 / 图片描述使用白色文字 */
+[data-wallpaper="on"] .greeting,
+[data-wallpaper="on"] .poem {
+  color: #FFFFFF;
+  text-shadow: 0 1px 16px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 /* 壁纸模式下副标题是图片描述，不使用诗句的斜体 */
@@ -1971,8 +1964,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   :root { --page-top: 20px; }
   .page { padding: var(--page-top) 16px 48px; }
   .app-bar { margin-bottom: 20px; }
-  .greeting { font-size: 21px; }
-  .poem { font-size: 12.5px; }
+  .greeting { font-size: 23.1px; }
+  .poem { font-size: 13.75px; }
   .panel { padding: 20px; border-radius: var(--radius-lg); }
   .now { padding: 20px; border-radius: var(--radius-lg); }
   .now-body { flex-direction: column; align-items: flex-start; gap: 16px; margin-top: 18px; }
@@ -2238,9 +2231,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   <div class="settings-layout">
     <nav class="settings-nav" aria-label="设置分类">
       <button class="settings-tab is-active" type="button" data-panel="user" aria-pressed="true">用户</button>
-      <button class="settings-tab" type="button" data-panel="account" aria-pressed="false">账户</button>
-      <button class="settings-tab" type="button" data-panel="theme" aria-pressed="false">外观</button>
-      <button class="settings-tab" type="button" data-panel="poems" aria-pressed="false">随机诗句</button>
+      <button class="settings-tab" type="button" data-panel="account" aria-pressed="false">账户与安全</button>
+      <button class="settings-tab" type="button" data-panel="theme" aria-pressed="false">外观与显示</button>
       <button class="settings-tab" type="button" data-panel="data" aria-pressed="false">课程数据</button>
       <button class="settings-tab" type="button" data-panel="about" aria-pressed="false">关于</button>
     </nav>
@@ -2259,7 +2251,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
         </section>
 
         <section class="settings-group" data-panel-view="account" aria-labelledby="accountHeading" hidden>
-          <h3 id="accountHeading">账户</h3>
+          <h3 id="accountHeading">账户与安全</h3>
           <p class="settings-hint">当前账号：<strong id="accountUsername">—</strong> · <span id="accountRole">—</span></p>
           <label class="field-label" for="currentPasswordInput">当前密码</label>
           <div class="settings-row">
@@ -2276,14 +2268,18 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           <button class="btn btn-primary settings-import" type="button" id="savePasswordBtn">修改密码</button>
           <label class="field-label">通行密钥</label>
           <p class="settings-hint" id="passkeyHint">添加后可在登录页使用 Apple 通行密钥登录。</p>
-          <button class="btn settings-import" type="button" id="addPasskeyBtn">添加 Apple 通行密钥</button>
-          <ul class="passkey-list" id="passkeyList"></ul>
+          <button class="btn-passkey" id="passkeyActionBtn" type="button" data-mode="add">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"></path>
+            </svg>
+            <span>添加 Apple 通行密钥</span>
+          </button>
           <a class="btn settings-import" id="adminLink" href="admin.html" hidden>进入管理后台</a>
           <button class="btn settings-import" type="button" id="logoutBtn">退出登录</button>
         </section>
 
         <section class="settings-group" data-panel-view="theme" aria-labelledby="themeHeading" hidden>
-          <h3 id="themeHeading">外观</h3>
+          <h3 id="themeHeading">外观与显示</h3>
           <p class="settings-hint">该设置将在云端同步</p>
           <label class="field-label">明暗模式</label>
           <div class="mode-options" id="modeOptions" role="group" aria-label="明暗模式">
@@ -2314,14 +2310,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           </div>
         </section>
 
-        <section class="settings-group" data-panel-view="poems" aria-labelledby="poemHeading" hidden>
-          <h3 id="poemHeading">随机诗句</h3>
-          <p class="settings-hint">每日随机选取</p>
-          <label class="field-label" for="poemInput">诗句列表</label>
-          <textarea id="poemInput" rows="10" spellcheck="false" placeholder="每行一句诗句"></textarea>
-          <button class="btn btn-primary settings-import" type="button" id="savePoemsBtn">保存诗句</button>
-        </section>
-
         <section class="settings-group" data-panel-view="data" aria-labelledby="dataHeading" hidden>
           <h3 id="dataHeading">课程数据</h3>
           <p class="settings-hint">CSV 首行为表头，第一列为时间段。导入只覆盖课程表，日程与待办保留</p>
@@ -2343,7 +2331,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           <p class="settings-hint">当前版本 : V1.0.2</p><br />
           <p class="settings-hint">更新日志：</p>
           <p class="settings-hint">V1.0.2</p>
-          <p class="settings-hint">新增 Apple 通行密钥（WebAuthn）登录，可在「账户」中添加或删除通行密钥</p>
+          <p class="settings-hint">新增 Apple 通行密钥（WebAuthn）登录，可在「账户与安全」中添加或删除通行密钥</p>
+          <p class="settings-hint">壁纸亮度与登录页统一，问候语与诗句 / 图片描述改为白色并放大</p>
+          <p class="settings-hint">设置选项卡调整为「外观与显示」「账户与安全」，诗句库移至后台管理，每个账号仅保留一个通行密钥</p>
           <p class="settings-hint">V1.0.1</p>
           <p class="settings-hint">新增用户注册登录，每个账号的数据独立存储，默认课程取自当前课程表</p>
           <p class="settings-hint">新增账户板块，可修改密码、退出登录；管理员可进入后台查看数据概览与用户列表</p>
@@ -2468,6 +2458,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   const state = {
     ready: false,
     user: null,                               // 当前登录账号
+    passkeys: [],                             // 当前账号的通行密钥（最多一个）
+    passkeyId: '',                            // 当前通行密钥 ID
     schedule: {
       courses: { days: DEFAULT_DAYS.slice(), rows: [] },
       events: [],
@@ -2571,12 +2563,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     confirmPasswordInput: document.getElementById('confirmPasswordInput'),
     savePasswordBtn: document.getElementById('savePasswordBtn'),
     passkeyHint: document.getElementById('passkeyHint'),
-    addPasskeyBtn: document.getElementById('addPasskeyBtn'),
-    passkeyList: document.getElementById('passkeyList'),
+    passkeyActionBtn: document.getElementById('passkeyActionBtn'),
     adminLink: document.getElementById('adminLink'),
     logoutBtn: document.getElementById('logoutBtn'),
-    poemInput: document.getElementById('poemInput'),
-    savePoemsBtn: document.getElementById('savePoemsBtn'),
 
     confirmBackdrop: document.getElementById('confirmBackdrop'),
     confirmTitle: document.getElementById('confirmTitle'),
@@ -4023,7 +4012,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   /** 把用户信息同步到设置页表单 */
   function syncSettingsForm() {
     el.userNameInput.value = state.profile.name;
-    el.poemInput.value = state.profile.poems.join('\n');
     renderFeatureSwitches();
   }
 
@@ -4160,67 +4148,50 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     return error.message || '通行密钥操作失败';
   }
 
-  /** 渲染通行密钥列表 */
-  function renderPasskeys(list) {
-    el.passkeyList.replaceChildren();
-    if (!Array.isArray(list) || !list.length) {
-      const empty = document.createElement('li');
-      empty.className = 'passkey-empty';
-      empty.textContent = PASSKEY_SUPPORTED ? '尚未添加通行密钥' : '当前浏览器或环境不支持通行密钥';
-      el.passkeyList.appendChild(empty);
-      return;
+  /** 根据通行密钥数量切换“添加 / 删除”按钮 */
+  function renderPasskeyState(list) {
+    state.passkeys = Array.isArray(list) ? list : [];
+    state.passkeyId = state.passkeys.length ? state.passkeys[0].id : '';
+    const exists = Boolean(state.passkeyId);
+
+    const label = el.passkeyActionBtn.querySelector('span');
+    if (label) {
+      label.textContent = exists ? '删除 Apple 通行密钥' : '添加 Apple 通行密钥';
     }
-
-    list.forEach(function (item) {
-      const row = document.createElement('li');
-      row.className = 'passkey-item';
-
-      const name = document.createElement('span');
-      name.className = 'passkey-name';
-      name.textContent = item.label || '通行密钥';
-
-      const meta = document.createElement('span');
-      meta.className = 'passkey-meta';
-      meta.textContent = item.createdAt ? String(item.createdAt).slice(0, 10) : '';
-
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'btn-icon is-danger';
-      remove.dataset.deletePasskey = item.id;
-      remove.setAttribute('aria-label', '删除通行密钥 ' + (item.label || ''));
-      remove.innerHTML = ICONS.trash;
-
-      row.append(name, meta, remove);
-      el.passkeyList.appendChild(row);
-    });
+    el.passkeyActionBtn.dataset.mode = exists ? 'delete' : 'add';
+    el.passkeyActionBtn.classList.toggle('is-delete', exists);
+    el.passkeyActionBtn.disabled = exists ? false : !PASSKEY_SUPPORTED;
+    if (exists) {
+      el.passkeyHint.textContent = '已添加通行密钥，可在登录页使用 Apple 通行密钥登录。';
+    } else {
+      el.passkeyHint.textContent = PASSKEY_SUPPORTED
+        ? '添加后可在登录页使用 Apple 通行密钥登录。'
+        : '当前浏览器或环境不支持通行密钥，或页面未运行在 HTTPS 下。';
+    }
   }
 
   /** 读取当前账号的通行密钥 */
   async function loadPasskeys() {
-    if (!el.passkeyList) return;
-    if (!PASSKEY_SUPPORTED) {
-      el.addPasskeyBtn.disabled = true;
-      el.passkeyHint.textContent = '当前浏览器或环境不支持通行密钥，或页面未运行在 HTTPS 下。';
-      renderPasskeys([]);
-      return;
-    }
-    el.addPasskeyBtn.disabled = false;
+    if (!el.passkeyActionBtn) return;
     try {
       const list = await apiRequest('passkeyList');
-      renderPasskeys(list);
+      renderPasskeyState(list);
     } catch (error) {
       showToast(error.message, 'error');
+      renderPasskeyState(state.passkeys);
     }
   }
 
-  /** 添加 Apple 通行密钥 */
-  async function handleAddPasskey() {
-    if (!PASSKEY_SUPPORTED) {
-      showToast('当前浏览器或环境不支持通行密钥', 'error');
-      return;
-    }
+  /** 按钮进入等待态，仅改文案，避免破坏 Apple 图标 */
+  function setPasskeyBusy(text) {
+    el.passkeyActionBtn.disabled = true;
+    const label = el.passkeyActionBtn.querySelector('span');
+    if (label && text) label.textContent = text;
+  }
 
-    setButtonBusy(el.addPasskeyBtn, true, '添加中');
+  /** 添加 Apple 通行密钥 */
+  async function addPasskey() {
+    setPasskeyBusy('添加中…');
     try {
       const options = await apiRequest('passkeyRegisterOptions', { method: 'POST' });
       const publicKey = {
@@ -4261,19 +4232,18 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           label: 'Apple 通行密钥'
         }
       });
-      renderPasskeys(result.passkeys);
+      state.passkeys = result.passkeys || [];
       showToast('通行密钥已添加');
     } catch (error) {
       showToast(friendlyPasskeyError(error), 'error');
     } finally {
-      setButtonBusy(el.addPasskeyBtn, false);
+      renderPasskeyState(state.passkeys);
     }
   }
 
-  /** 删除通行密钥 */
-  async function handleDeletePasskey(button) {
-    const id = button.dataset.deletePasskey;
-    if (!id || button.disabled) return;
+  /** 删除当前账号唯一的通行密钥 */
+  async function deletePasskey() {
+    if (!state.passkeyId) return;
 
     const confirmed = await askConfirm(
       '删除通行密钥',
@@ -4282,42 +4252,32 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     );
     if (!confirmed) return;
 
-    button.disabled = true;
+    setPasskeyBusy('删除中…');
     try {
-      const result = await apiRequest('passkeyDelete', { method: 'POST', body: { id: id } });
-      renderPasskeys(result.passkeys);
+      const result = await apiRequest('passkeyDelete', {
+        method: 'POST',
+        body: { id: state.passkeyId }
+      });
+      state.passkeys = result.passkeys || [];
       showToast('通行密钥已删除');
     } catch (error) {
       showToast(error.message, 'error');
-      button.disabled = false;
+    } finally {
+      renderPasskeyState(state.passkeys);
     }
   }
 
-  /** 保存诗句列表 */
-  async function handleSavePoems() {
-    const lines = el.poemInput.value
-      .split('\n')
-      .map(function (line) { return line.trim(); })
-      .filter(function (line) { return line !== ''; });
-
-    if (!lines.length) {
-      el.poemInput.focus();
-      showToast('至少保留一句诗句', 'error');
+  /** 添加 / 删除通行密钥 */
+  async function handlePasskeyAction() {
+    if (el.passkeyActionBtn.dataset.mode === 'delete') {
+      await deletePasskey();
       return;
     }
-
-    setButtonBusy(el.savePoemsBtn, true, '保存中');
-    try {
-      const profile = await apiRequest('saveProfile', { method: 'POST', body: { poems: lines } });
-      state.profile = normalizeProfile(profile);
-      el.poemInput.value = state.profile.poems.join('\n');
-      ensureDailyPoem(); // 当前诗句被删除时会重新抽取
-      showToast('诗句已保存');
-    } catch (error) {
-      showToast(error.message, 'error');
-    } finally {
-      setButtonBusy(el.savePoemsBtn, false);
+    if (!PASSKEY_SUPPORTED) {
+      showToast('当前浏览器或环境不支持通行密钥', 'error');
+      return;
     }
+    await addPasskey();
   }
 
   /** 把配色写入云端；失败只提示，不影响本地观感 */
@@ -4633,14 +4593,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
         handleSaveName();
       }
     });
-    el.savePoemsBtn.addEventListener('click', handleSavePoems);
     el.savePasswordBtn.addEventListener('click', handleChangePassword);
     el.logoutBtn.addEventListener('click', handleLogout);
-    el.addPasskeyBtn.addEventListener('click', handleAddPasskey);
-    el.passkeyList.addEventListener('click', function (event) {
-      const button = event.target.closest('[data-delete-passkey]');
-      if (button) handleDeletePasskey(button);
-    });
+    el.passkeyActionBtn.addEventListener('click', handlePasskeyAction);
     el.importBtn.addEventListener('click', function () { el.csvInput.click(); });
     el.csvInput.addEventListener('change', handleCsvImport);
     el.errorRetry.addEventListener('click', function () { loadSchedule(true); });

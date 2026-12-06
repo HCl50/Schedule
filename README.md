@@ -11,8 +11,8 @@
 ## ✨ 功能一览
 
 - **账号系统**：注册 / 登录 / 退出，每个账号拥有独立的课程、日程、待办、诗句与外观偏好；新账号自动复制当前课程表作为默认课程
-- **账户安全**：密码使用加盐 MD5（盐为 `llcjbx`）存储，可在设置「账户」中修改密码
-- **Apple 通行密钥**：在设置「账户」中添加通行密钥后，可在登录页使用 Apple 通行密钥免密登录（WebAuthn，需要 HTTPS 或 localhost）
+- **账户安全**：密码使用加盐 MD5（盐为 `llcjbx`）存储，可在设置「账户与安全」中修改密码
+- **Apple 通行密钥**：在设置「账户与安全」中添加通行密钥后，可在登录页使用 Apple 通行密钥免密登录（WebAuthn，需要 HTTPS 或 localhost；每个账号一个）
 - **管理后台**：管理员可查看数据概览、今日壁纸与全部用户列表
 - **实时课程状态**：上课中 / 课间 / 课前 / 已结束，剩余分钟数逐秒滚动更新，并预告下一节课
 - **完整周课程表**：桌面端表格、移动端按天卡片，点击任意课程查看备注与值班老师
@@ -24,7 +24,7 @@
 - **主题系统**：6 套配色（墨绿 / 靛蓝 / 紫罗兰 / 赭橙 / 青瓷 / 石墨），每套均提供深色版本；支持始终浅色 / 始终深色 / 跟随系统
 - **必应每日壁纸**：新账号默认开启，壁纸固定为整页背景、不随页面滚动；开启后卡片切换为毛玻璃，并由 PHP GD 从壁纸中提取莫奈配色自动生成强调色
 - **显示秒钟**：可在「外观」中开启，主进度条上方的时间将精确到秒
-- **问候语与每日诗句**：按时间段显示「上午好，xxx」，用户名可在设置中修改；首屏问候语与诗句在上方留白区域居中，下方随机诗句每 24 小时更新一次，诗句库可自行编辑；壁纸模式下副标题改为显示壁纸图片描述
+- **问候语与每日诗句**：按时间段显示「上午好，xxx」，用户名可在设置中修改；首屏问候语与诗句在上方留白区域居中，下方随机诗句每 24 小时更新一次，诗句库仅由管理员在后台维护；壁纸模式下副标题改为显示壁纸图片描述
 - **CSV 导入**：在设置中导入课程表，仅覆盖课程，日程与待办保留
 - **响应式与手势**：自适应布局，隐藏全部滚动条，禁止长按选词与双指缩放，保留浏览器双击放大
 
@@ -42,6 +42,7 @@ schedule/
 ├── schedule.json      # 默认课程表模板（注册新用户时复制）
 ├── user.json          # 默认个人设置模板（诗句库等）
 ├── users.json         # 账号列表，首次运行自动创建
+├── poems.json         # 全局诗句库，仅后台可编辑
 ├── data/              # 每个用户独立的数据目录（自动生成并禁止直接访问）
 │   └── {userId}/
 │       ├── schedule.json   # 该用户的课程 / 日程 / 待办
@@ -65,11 +66,11 @@ schedule/
 
 1. 将整个目录放到站点根目录
 2. 给 PHP 进程授予目录写权限
-3. Apache 会自动使用 `.htaccess` 拦截对 `schedule.json`、`user.json`、`users.json`、`wallpaper.json` 及 `data/` 目录的直接访问
+3. Apache 会自动使用 `.htaccess` 拦截对 `schedule.json`、`user.json`、`users.json`、`wallpaper.json`、`poems.json` 及 `data/` 目录的直接访问
 4. Nginx 需自行添加规则：
 
 ```nginx
-location ~ ^/(schedule|user|users|wallpaper)\.json$ {
+location ~ ^/(schedule|user|users|wallpaper|poems)\.json$ {
     deny all;
 }
 location ^~ /data/ {
@@ -77,7 +78,7 @@ location ^~ /data/ {
 }
 ```
 
-5. 首次运行会自动创建 `users.json` 与默认管理员账号：**admin / admin123**，请登录后立即在「账户」中修改密码
+5. 首次运行会自动创建 `users.json` 与默认管理员账号：**admin / admin123**，请登录后立即在「账户与安全」中修改密码
 6. 若需要使用必应每日壁纸，先手动运行一次 `php wallpaper.php` 生成 `wallpaper.json`
 7. 通行密钥依赖 WebAuthn，需要 **HTTPS** 环境（`localhost` 调试除外）；添加后可在登录页使用 Apple 通行密钥登录
 
@@ -120,7 +121,8 @@ location ^~ /data/ {
 ### 模板文件
 
 - `schedule.json`：默认课程表模板，注册新用户时只复制其中的 `courses` 部分，日程与待办从空开始
-- `user.json`：默认个人设置模板，提供配色、诗句库等；新用户的显示名会替换为注册用户名，并默认开启必应壁纸
+- `user.json`：默认个人设置模板，提供配色等；新用户的显示名会替换为注册用户名，并默认开启必应壁纸
+- `poems.json`：全局诗句库，首次运行自动创建，仅管理员可在后台编辑
 
 ### `users.json`
 
@@ -141,6 +143,17 @@ location ^~ /data/ {
       "lastLoginAt": "2026-12-06T00:00:00+00:00"
     }
   ]
+}
+```
+
+### `poems.json`
+
+全局诗句库，所有账号共用，仅管理员可在后台修改：
+
+```json
+{
+  "version": 1,
+  "poems": ["人生若只如初见，何事秋风悲画扇。", "空山新雨后，天气晚来秋。"]
 }
 ```
 
@@ -168,7 +181,7 @@ location ^~ /data/ {
 { "subject": "晚自习", "teacher": "何杨", "note": "第一节晚自习" }
 ```
 
-**`profile.json`**：该用户的显示名、配色、诗句与显示选项。
+**`profile.json`**：该用户的显示名、配色与显示选项。当前诗句记录保存在 `poem` 中，诗句库则统一来自 `poems.json`。
 
 ```json
 {
@@ -177,8 +190,7 @@ location ^~ /data/ {
   "colorMode": "system",
   "wallpaper": true,
   "showSeconds": false,
-  "poem": { "date": "2026-12-01", "text": "空山新雨后，天气晚来秋。" },
-  "poems": ["人生若只如初见，何事秋风悲画扇。"]
+  "poem": { "date": "2026-12-01", "text": "空山新雨后，天气晚来秋。" }
 }
 ```
 
@@ -197,7 +209,7 @@ location ^~ /data/ {
 | `passkeyLogin` | POST | 使用通行密钥登录（公开，WebAuthn 断言） |
 | `passkeyRegisterOptions` | POST | 获取通行密钥注册选项（需登录） |
 | `passkeyRegister` | POST | 注册通行密钥（需登录，WebAuthn 证明） |
-| `passkeyList` | GET | 读取当前账号的通行密钥列表 |
+| `passkeyList` | GET | 读取当前账号的通行密钥（最多一个） |
 | `passkeyDelete` | POST | 删除通行密钥 `{ id }` |
 | `logout` | POST | 退出登录 |
 | `changePassword` | POST | 修改密码 `{ current, password }` |
@@ -210,9 +222,11 @@ location ^~ /data/ {
 | `toggleTodo` | POST | 勾选 / 取消 `{ id, done }` |
 | `deleteTodo` | POST | 删除待办 `{ id }` |
 | `getProfile` | GET | 读取当前用户信息 |
-| `saveProfile` | POST | 增量更新 `{ name?, theme?, colorMode?, wallpaper?, showSeconds?, poems?, poem? }` |
+| `saveProfile` | POST | 增量更新 `{ name?, theme?, colorMode?, wallpaper?, showSeconds?, poem? }`；诗句库不可通过此接口修改 |
 | `getWallpaper` | GET | 读取壁纸 URL 与配色（公开，未生成时返回 `null`） |
 | `adminOverview` | GET | 管理后台数据概览与用户列表（仅管理员） |
+| `adminGetPoems` | GET | 读取全局诗句库（仅管理员） |
+| `adminSavePoems` | POST | 保存全局诗句库 `{ poems: [] }`（仅管理员） |
 
 配置项：`PROFILE_THEMES` 控制可选配色，`PROFILE_COLOR_MODES` 控制明暗模式，`MAX_CSV_BYTES` 限制上传大小（1 MB），`PASSWORD_SALT` 为固定密码盐。
 
@@ -241,23 +255,23 @@ location ^~ /data/ {
 | 板块 | 内容 |
 | --- | --- |
 | 👤 用户 | 修改显示名，保存后问候语立即更新 |
-| 🔐 账户 | 查看当前账号与角色、修改密码、添加 / 删除 Apple 通行密钥、退出登录；管理员可进入后台 |
-| 🎨 主题 | 明暗模式（始终浅色 / 始终深色 / 跟随系统）+ 6 套配色 |
+| 🔐 账户与安全 | 查看当前账号与角色、修改密码、添加 / 删除 Apple 通行密钥、退出登录；管理员可进入后台 |
+| 🎨 外观与显示 | 明暗模式（始终浅色 / 始终深色 / 跟随系统）+ 6 套配色 |
 | 🖼️ 背景 | 开启必应每日壁纸（毛玻璃卡片 + 壁纸取色） |
 | ⏱️ 时间显示 | 开启显示秒钟，主进度条上方时间精确到秒 |
-| 📝 随机诗句 | 编辑诗句库，每行一句；当前诗句被删除时自动重选 |
 | 📊 课程数据 | 导入 CSV，查看当前时段与天数 |
 
-显示名、配色、明暗模式、壁纸与显示选项、诗句均保存在当前用户的 `data/{userId}/profile.json`，其中配色与明暗模式同时缓存到 `localStorage` 以避免首屏闪色。
+显示名、配色、明暗模式、壁纸与显示选项、当前诗句保存在当前用户的 `data/{userId}/profile.json`，其中配色与明暗模式同时缓存到 `localStorage` 以避免首屏闪色。诗句库统一由管理员在后台维护。
 
 ---
 
 ## 🛠️ 管理后台
 
-管理员登录后可访问 `admin.html`（或从设置「账户」中的「进入管理后台」进入），页面提供：
+管理员登录后可访问 `admin.html`（或从设置「账户与安全」中的「进入管理后台」进入），页面提供：
 
 - 数据概览：注册用户、管理员、壁纸用户、课程时段、日程、待办、数据体积、最近登录
 - 今日壁纸：日期、标题、描述与更新时间
+- 诗句库：全局诗句编辑与保存，所有用户共用
 - 用户列表：角色、显示名、主题、壁纸开关、课程 / 日程 / 待办数量、数据体积、注册与最近登录时间
 
 默认管理员账号为 **admin / admin123**，首次运行自动创建；请登录后尽快修改密码。
@@ -268,11 +282,11 @@ location ^~ /data/ {
 
 ## 🔑 Apple 通行密钥
 
-- 登录后进入「设置 → 账户」，点击「添加 Apple 通行密钥」，按系统提示使用 Face ID / Touch ID 创建
+- 登录后进入「设置 → 账户与安全」，点击「添加 Apple 通行密钥」，按系统提示使用 Face ID / Touch ID 创建
 - 登录页点击「使用 Apple 通行密钥登录」，选择通行密钥即可免密登录
 - 通行密钥基于 WebAuthn，要求页面运行在 **HTTPS** 环境（`localhost` 调试除外）
-- 服务端只保存凭据 ID 与公钥，不保存任何可用于登录的私钥；可在「账户」中随时删除
-- 每个账号最多保存 10 个通行密钥
+- 服务端只保存凭据 ID 与公钥，不保存任何可用于登录的私钥；添加后按钮会切换为「删除 Apple 通行密钥」
+- 每个账号仅保留一个通行密钥
 
 ---
 

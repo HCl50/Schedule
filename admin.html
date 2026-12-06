@@ -169,6 +169,39 @@
     word-break: break-word;
   }
 
+  .poem-editor {
+    width: 100%;
+    min-height: 180px;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--tint);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.9;
+    resize: vertical;
+  }
+  .poem-editor:focus {
+    outline: none;
+    border-color: var(--primary);
+    background: var(--card);
+  }
+
+  .poem-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .poem-status {
+    font-size: 12.5px;
+    color: var(--ink-3);
+  }
+
   @media (max-width: 720px) {
     .page { padding: 20px 16px 48px; }
     .topbar h1 { font-size: 21px; }
@@ -203,6 +236,21 @@
         </div>
       </div>
       <div class="wallpaper-note" id="wallpaperNote">暂无壁纸数据</div>
+    </section>
+
+    <section class="panel" aria-labelledby="poemsHeading">
+      <div class="panel-head">
+        <div>
+          <h2 id="poemsHeading">诗句库</h2>
+          <p>所有用户共用，每日随机选取；仅管理员可编辑</p>
+        </div>
+      </div>
+      <textarea id="poemInput" class="poem-editor" rows="8" spellcheck="false"
+                placeholder="每行一句诗句"></textarea>
+      <div class="poem-actions">
+        <span class="poem-status" id="poemStatus">—</span>
+        <button class="btn btn-primary" id="savePoemsBtn" type="button">保存诗句</button>
+      </div>
     </section>
 
     <section class="panel" aria-labelledby="usersHeading">
@@ -246,6 +294,9 @@
   var usersMeta = document.getElementById('usersMeta');
   var wallpaperNote = document.getElementById('wallpaperNote');
   var adminMeta = document.getElementById('adminMeta');
+  var poemInput = document.getElementById('poemInput');
+  var poemStatus = document.getElementById('poemStatus');
+  var savePoemsBtn = document.getElementById('savePoemsBtn');
 
   function apiRequest(action, options) {
     var opts = options || {};
@@ -372,6 +423,48 @@
     wallpaperNote.textContent = parts.join('  ·  ');
   }
 
+  /** 读取全局诗句库 */
+  function loadPoems() {
+    poemStatus.textContent = '正在读取…';
+    apiRequest('adminGetPoems').then(function (data) {
+      var poems = Array.isArray(data.poems) ? data.poems : [];
+      poemInput.value = poems.join('\n');
+      poemStatus.textContent = '共 ' + poems.length + ' 句';
+    }).catch(function (error) {
+      poemStatus.textContent = error.message;
+    });
+  }
+
+  /** 保存全局诗句库 */
+  savePoemsBtn.addEventListener('click', function () {
+    var lines = poemInput.value
+      .split('\n')
+      .map(function (line) { return line.trim(); })
+      .filter(function (line) { return line !== ''; });
+
+    if (!lines.length) {
+      poemStatus.textContent = '至少保留一句诗句';
+      poemInput.focus();
+      return;
+    }
+
+    savePoemsBtn.disabled = true;
+    savePoemsBtn.textContent = '保存中…';
+    apiRequest('adminSavePoems', { method: 'POST', body: { poems: lines } })
+      .then(function (data) {
+        var poems = Array.isArray(data.poems) ? data.poems : [];
+        poemInput.value = poems.join('\n');
+        poemStatus.textContent = '已保存 ' + poems.length + ' 句';
+      })
+      .catch(function (error) {
+        poemStatus.textContent = error.message;
+      })
+      .then(function () {
+        savePoemsBtn.disabled = false;
+        savePoemsBtn.textContent = '保存诗句';
+      });
+  });
+
   function showError(message) {
     loading.hidden = true;
     errorBox.hidden = false;
@@ -402,6 +495,7 @@
       renderStats(data.stats);
       renderUsers(data.users);
       renderWallpaper(data.wallpaper);
+      loadPoems();
     }).catch(function (error) {
       if (error.status === 401) {
         window.location.replace('login.html');

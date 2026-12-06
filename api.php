@@ -24,14 +24,15 @@
  * 数据文件：
  *   schedule.json        默认课程表模板（注册新用户时复制）
  *   user.json            默认个人设置模板（诗句库等）
- *   users.json           账号列表（含加盐 MD5 密码）
+ *   users.json           账号列表（含加盐 MD5 密码与通行密钥）
+ *   poems.json           全局诗句库（仅后台可编辑）
  *   data/{userId}/       每个用户独立的数据目录
  *     schedule.json      课程 / 日程 / 提醒
- *     profile.json       用户名 / 配色 / 诗句 / 显示选项
+ *     profile.json       用户名 / 配色 / 当前诗句 / 显示选项
  *   wallpaper.json       必应每日壁纸与配色（由 wallpaper.php 生成）
  *
  * 密码：md5('llcjbx' . password)，盐固定为 llcjbx。
- * 默认管理员：admin / admin123，请在登录后尽快在「账户」中修改密码。
+ * 默认管理员：admin / admin123，请在登录后尽快在「账户与安全」中修改密码。
  */
 
 declare(strict_types=1);
@@ -42,6 +43,8 @@ const TEMPLATE_SCHEDULE_FILE = __DIR__ . '/schedule.json';
 const TEMPLATE_PROFILE_FILE = __DIR__ . '/user.json';
 /** 账号文件 */
 const USERS_FILE = __DIR__ . '/users.json';
+/** 全局诗句库（仅后台可编辑） */
+const POEMS_FILE = __DIR__ . '/poems.json';
 /** 用户数据目录 */
 const DATA_DIR = __DIR__ . '/data';
 /** 每日壁纸与配色文件 */
@@ -57,7 +60,7 @@ const MAX_CSV_BYTES = 1048576;
 const WEBAUTHN_CHALLENGE_TTL = 300;
 const WEBAUTHN_TIMEOUT = 60000;
 /** 每个账号最多保存的通行密钥数量 */
-const WEBAUTHN_MAX_PASSKEYS = 10;
+const WEBAUTHN_MAX_PASSKEYS = 1;
 /** 默认星期列 */
 const DEFAULT_DAYS = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 /** 允许的配色方案，需与前端 SCHEMES 的 id 一致 */
@@ -129,6 +132,7 @@ function dispatch(): void
     ensureDataDir();
     protectDataFile();
     ensureUsersFile();
+    ensurePoemsFile();
 
     $action = isset($_GET['action']) ? (string) $_GET['action'] : '';
 
@@ -273,6 +277,22 @@ function dispatch(): void
             requireMethod('GET');
             requireAdmin();
             respond(['ok' => true, 'data' => adminOverview()]);
+            break;
+
+        case 'adminGetPoems':
+            requireMethod('GET');
+            requireAdmin();
+            respond(['ok' => true, 'data' => ['poems' => loadPoemLibrary()]]);
+            break;
+
+        case 'adminSavePoems':
+            requireMethod('POST');
+            requireAdmin();
+            $poemBody = jsonBody();
+            $poemLines = isset($poemBody['poems']) && is_array($poemBody['poems'])
+                ? $poemBody['poems']
+                : [];
+            respond(['ok' => true, 'data' => ['poems' => savePoemLibrary($poemLines)]]);
             break;
 
         default:
@@ -1401,13 +1421,13 @@ function ensureDataDir(): void
 function protectDataFile(): void
 {
     $htaccess = __DIR__ . '/.htaccess';
-    $marker = '# schedule-data-protection';
+    $marker = '# schedule-data-protection-v2';
     $existing = @file_get_contents($htaccess);
     if ($existing !== false && strpos($existing, $marker) !== false) {
         return;
     }
     $rules = $marker . "\n"
-        . '<FilesMatch "^(schedule|user|users|wallpaper)\.json$">' . "\n"
+        . '<FilesMatch "^(schedule|user|users|wallpaper|poems)\.json$">' . "\n"
         . "  <IfModule mod_authz_core.c>\n"
         . "    Require all denied\n"
         . "  </IfModule>\n"
@@ -2047,6 +2067,79 @@ function csvUploadError(int $code): string
 }
 
 /* =============================================================
+   全局诗句库（仅后台可编辑）
+   ============================================================= */
+
+/** 清洗诗句列表 */
+function sanitizePoems($poems): array
+{
+    if (!is_array($poems)) {
+        return [];
+    }
+    $result = [];
+    foreach ($poems as $line) {
+        if (!is_string($line) || trim($line) === '') {
+            continue;
+        }
+        $text = limitText(trim($line), 120);
+        if (!in_array($text, $result, true)) {
+            $result[] = $text;
+        }
+        if (count($result) >= 300) {
+            break;
+        }
+    }
+    return $result;
+}
+
+/** 首次运行时创建全局诗句库 */
+function ensurePoemsFile(): void
+{
+    if (is_file(POEMS_FILE)) {
+        return;
+    }
+
+    $poems = DEFAULT_POEMS;
+    if (is_file(TEMPLATE_PROFILE_FILE)) {
+        $raw = readFileShared(TEMPLATE_PROFILE_FILE);
+        $decoded = ($raw === false) ? null : json_decode($raw, true);
+        if (is_array($decoded)) {
+            $fromTemplate = sanitizePoems(isset($decoded['poems']) ? $decoded['poems'] : []);
+            if ($fromTemplate !== []) {
+                $poems = $fromTemplate;
+            }
+        }
+    }
+
+    writeJsonAtomic(POEMS_FILE, ['version' => 1, 'poems' => $poems]);
+    @chmod(POEMS_FILE, 0644);
+}
+
+/** 读取全局诗句库 */
+function loadPoemLibrary(): array
+{
+    ensurePoemsFile();
+    $raw = readFileShared(POEMS_FILE);
+    if ($raw === false) {
+        return DEFAULT_POEMS;
+    }
+    $decoded = json_decode($raw, true);
+    $poems = is_array($decoded) ? sanitizePoems(isset($decoded['poems']) ? $decoded['poems'] : []) : [];
+    return $poems !== [] ? $poems : DEFAULT_POEMS;
+}
+
+/** 保存全局诗句库 */
+function savePoemLibrary($poems): array
+{
+    $lines = sanitizePoems($poems);
+    if ($lines === []) {
+        throw new ApiError('诗句库不能为空', 422);
+    }
+    writeJsonAtomic(POEMS_FILE, ['version' => 1, 'poems' => $lines]);
+    return $lines;
+}
+
+/* =============================================================
    用户信息（用户名 / 配色 / 诗句 / 显示选项）
    ============================================================= */
 
@@ -2137,7 +2230,10 @@ function loadProfile(): array
     if (!is_array($data)) {
         throw new ApiError('用户数据文件不是合法的 JSON', 500);
     }
-    return normalizeProfile($data);
+    $profile = normalizeProfile($data);
+    // 诗句库统一由后台维护，用户只读取
+    $profile['poems'] = loadPoemLibrary();
+    return $profile;
 }
 
 /** 增量更新当前用户的个人设置 */
@@ -2179,21 +2275,7 @@ function saveProfilePatch(array $patch): array
     }
 
     if (array_key_exists('poems', $patch)) {
-        $lines = [];
-        if (is_array($patch['poems'])) {
-            foreach ($patch['poems'] as $line) {
-                if (is_string($line) && trim($line) !== '') {
-                    $lines[] = limitText(trim($line), 120);
-                }
-            }
-        }
-        if ($lines === []) {
-            throw new ApiError('诗句列表不能为空', 422);
-        }
-        $profile['poems'] = array_slice($lines, 0, 300);
-        if (!in_array($profile['poem']['text'], $profile['poems'], true)) {
-            $profile['poem'] = ['date' => '', 'text' => ''];
-        }
+        throw new ApiError('诗句库仅可在后台管理', 403);
     }
 
     if (array_key_exists('poem', $patch)) {
