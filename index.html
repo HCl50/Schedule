@@ -1545,16 +1545,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 .settings-kv-label { font-size: 12.5px; color: var(--ink-3); }
 .settings-kv-value { font-size: 13.5px; color: var(--ink); }
 
-.settings-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 10px;
-  font-size: 12.5px;
-  color: var(--primary);
-}
-.settings-link:hover { text-decoration: underline; }
-
 .wallpaper-preview {
   display: flex;
   align-items: flex-start;
@@ -1589,7 +1579,12 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   gap: 8px;
   margin-top: 10px;
 }
-.wallpaper-preview-actions .btn { height: 34px; padding: 0 14px; font-size: 12.5px; }
+.wallpaper-preview-actions .btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  text-decoration: none;
+}
 
 /* 收藏的壁纸页 */
 .favorites-page {
@@ -1678,6 +1673,30 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   color: var(--ink-3);
   line-height: 1.6;
 }
+
+/* 关于：更早的更新日志默认收起 */
+.changelog-more { margin-top: 4px; }
+.changelog-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--primary);
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.changelog-more > summary::-webkit-details-marker { display: none; }
+.changelog-more > summary:hover { text-decoration: underline; }
+.changelog-more > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.changelog-more .changelog-open { display: none; }
+.changelog-more[open] .changelog-open { display: inline; }
+.changelog-more[open] .changelog-closed { display: none; }
 
 .field-label {
   display: block;
@@ -2574,11 +2593,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
               <div class="wallpaper-preview-info">
                 <p class="wallpaper-preview-scene" id="wallpaperPreviewScene">尚未生成壁纸</p>
                 <p class="wallpaper-preview-meta" id="wallpaperPreviewMeta">运行 wallpaper.php 后即可显示每日壁纸。</p>
-                <div class="wallpaper-preview-actions">
-                  <button class="btn" type="button" id="favoriteWallpaperBtn">收藏当前壁纸</button>
-                </div>
-                <a class="settings-link" href="#" id="favoritesLink">收藏的壁纸 →</a>
               </div>
+            </div>
+            <div class="wallpaper-preview-actions">
+              <button class="btn" type="button" id="favoriteWallpaperBtn">收藏当前壁纸</button>
+              <a class="btn" href="#" id="favoritesLink">查看收藏壁纸</a>
             </div>
             <p class="settings-meta" id="wallpaperMeta" hidden></p>
           </div>
@@ -2639,14 +2658,20 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
             <p class="settings-hint">新增 Apple 通行密钥（WebAuthn）登录，可在「账户与安全」中添加或删除通行密钥</p>
             <p class="settings-hint">壁纸亮度与登录页统一，问候语与诗句 / 图片描述改为白色并放大</p>
             <p class="settings-hint">设置选项卡调整为「外观与显示」「账户与安全」，诗句库移至后台管理，每个账号仅保留一个通行密钥</p>
-            <p class="settings-hint">V1.0.1</p>
-            <p class="settings-hint">新增用户注册登录，每个账号的数据独立存储，默认课程取自当前课程表</p>
-            <p class="settings-hint">新增账户板块，可修改密码、退出登录；管理员可进入后台查看数据概览与用户列表</p>
-            <p class="settings-hint">必应壁纸成为新账号的默认主题</p>
-            <p class="settings-hint">新增必应每日壁纸背景，开启后使用毛玻璃卡片，并由 PHP GD 生成莫奈配色</p>
-            <p class="settings-hint">新增显示秒钟开关，主进度条上方时间可精确到秒</p>
-            <p class="settings-hint">V1.0.0 Beta 1</p>
-            <p class="settings-hint">首次构建了应用基础功能及框架</p>
+            <details class="changelog-more">
+              <summary>
+                <span class="changelog-closed">展开更早日志</span>
+                <span class="changelog-open">收起更早日志</span>
+              </summary>
+              <p class="settings-hint">V1.0.1</p>
+              <p class="settings-hint">新增用户注册登录，每个账号的数据独立存储，默认课程取自当前课程表</p>
+              <p class="settings-hint">新增账户板块，可修改密码、退出登录；管理员可进入后台查看数据概览与用户列表</p>
+              <p class="settings-hint">必应壁纸成为新账号的默认主题</p>
+              <p class="settings-hint">新增必应每日壁纸背景，开启后使用毛玻璃卡片，并由 PHP GD 生成莫奈配色</p>
+              <p class="settings-hint">新增显示秒钟开关，主进度条上方时间可精确到秒</p>
+              <p class="settings-hint">V1.0.0 Beta 1</p>
+              <p class="settings-hint">首次构建了应用基础功能及框架</p>
+            </details>
             <button class="btn btn-primary settings-import" type="button" onclick="refresh();">
               <span>刷新应用</span>
             </button>
