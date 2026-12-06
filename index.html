@@ -1502,7 +1502,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   margin-top: 8px;
 }
 
-.settings-row input[type="text"] {
+.settings-row input[type="text"],
+.settings-row input[type="password"] {
   flex: 1;
   min-width: 0;
   height: 40px;
@@ -1514,7 +1515,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   transition: border-color var(--dur) var(--ease-standard),
               background-color var(--dur) var(--ease-standard);
 }
-.settings-row input[type="text"]:focus {
+.settings-row input[type="text"]:focus,
+.settings-row input[type="password"]:focus {
   outline: none;
   border-color: var(--primary);
   background: var(--card);
@@ -2196,6 +2198,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   <div class="settings-layout">
     <nav class="settings-nav" aria-label="设置分类">
       <button class="settings-tab is-active" type="button" data-panel="user" aria-pressed="true">用户</button>
+      <button class="settings-tab" type="button" data-panel="account" aria-pressed="false">账户</button>
       <button class="settings-tab" type="button" data-panel="theme" aria-pressed="false">外观</button>
       <button class="settings-tab" type="button" data-panel="poems" aria-pressed="false">随机诗句</button>
       <button class="settings-tab" type="button" data-panel="data" aria-pressed="false">课程数据</button>
@@ -2213,6 +2216,26 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
             <input type="text" id="userNameInput" maxlength="20" placeholder="同学" autocomplete="off">
             <button class="btn btn-primary btn-compact" type="button" id="saveNameBtn">保存</button>
           </div>
+        </section>
+
+        <section class="settings-group" data-panel-view="account" aria-labelledby="accountHeading" hidden>
+          <h3 id="accountHeading">账户</h3>
+          <p class="settings-hint">当前账号：<strong id="accountUsername">—</strong> · <span id="accountRole">—</span></p>
+          <label class="field-label" for="currentPasswordInput">当前密码</label>
+          <div class="settings-row">
+            <input type="password" id="currentPasswordInput" maxlength="64" placeholder="输入当前密码" autocomplete="current-password">
+          </div>
+          <label class="field-label" for="newPasswordInput">新密码</label>
+          <div class="settings-row">
+            <input type="password" id="newPasswordInput" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
+          </div>
+          <label class="field-label" for="confirmPasswordInput">确认新密码</label>
+          <div class="settings-row">
+            <input type="password" id="confirmPasswordInput" maxlength="64" placeholder="再次输入新密码" autocomplete="new-password">
+          </div>
+          <button class="btn btn-primary settings-import" type="button" id="savePasswordBtn">修改密码</button>
+          <a class="btn settings-import" id="adminLink" href="admin.html" hidden>进入管理后台</a>
+          <button class="btn settings-import" type="button" id="logoutBtn">退出登录</button>
         </section>
 
         <section class="settings-group" data-panel-view="theme" aria-labelledby="themeHeading" hidden>
@@ -2276,6 +2299,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           <p class="settings-hint">当前版本 : V1.0.1</p><br />
           <p class="settings-hint">更新日志：</p>
           <p class="settings-hint">V1.0.1</p>
+          <p class="settings-hint">新增用户注册登录，每个账号的数据独立存储，默认课程取自当前课程表</p>
+          <p class="settings-hint">新增账户板块，可修改密码、退出登录；管理员可进入后台查看数据概览与用户列表</p>
+          <p class="settings-hint">必应壁纸成为新账号的默认主题</p>
           <p class="settings-hint">新增必应每日壁纸背景，开启后使用毛玻璃卡片，并由 PHP GD 生成莫奈配色</p>
           <p class="settings-hint">新增显示秒钟开关，主进度条上方时间可精确到秒</p>
           <p class="settings-hint">V1.0.0 Beta 1</p>
@@ -2391,6 +2417,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   // 页面状态。所有数据都来自 api.php，这里只保留渲染所需的引用
   const state = {
     ready: false,
+    user: null,                               // 当前登录账号
     schedule: {
       courses: { days: DEFAULT_DAYS.slice(), rows: [] },
       events: [],
@@ -2487,6 +2514,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     settingsPanels: Array.prototype.slice.call(document.querySelectorAll('[data-panel-view]')),
     userNameInput: document.getElementById('userNameInput'),
     saveNameBtn: document.getElementById('saveNameBtn'),
+    accountUsername: document.getElementById('accountUsername'),
+    accountRole: document.getElementById('accountRole'),
+    currentPasswordInput: document.getElementById('currentPasswordInput'),
+    newPasswordInput: document.getElementById('newPasswordInput'),
+    confirmPasswordInput: document.getElementById('confirmPasswordInput'),
+    savePasswordBtn: document.getElementById('savePasswordBtn'),
+    adminLink: document.getElementById('adminLink'),
+    logoutBtn: document.getElementById('logoutBtn'),
     poemInput: document.getElementById('poemInput'),
     savePoemsBtn: document.getElementById('savePoemsBtn'),
 
@@ -2675,6 +2710,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       payload = await response.json();
     } catch (parseError) {
       throw new Error('服务器返回了非 JSON 响应（HTTP ' + response.status + '）');
+    }
+
+    if (response.status === 401) {
+      window.location.replace('login.html');
+      throw new Error('登录已失效，请重新登录');
     }
 
     if (!payload || payload.ok !== true) {
@@ -3969,6 +4009,65 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     }
   }
 
+  /** 同步账户板块的账号信息与后台入口 */
+  function renderAccount() {
+    if (!state.user) return;
+    el.accountUsername.textContent = state.user.username;
+    el.accountRole.textContent = state.user.role === 'admin' ? '管理员' : '普通用户';
+    el.adminLink.hidden = state.user.role !== 'admin';
+  }
+
+  /** 修改当前账号密码 */
+  async function handleChangePassword() {
+    const current = el.currentPasswordInput.value;
+    const next = el.newPasswordInput.value;
+    const confirm = el.confirmPasswordInput.value;
+
+    if (current === '') {
+      el.currentPasswordInput.focus();
+      showToast('请输入当前密码', 'error');
+      return;
+    }
+    if (next.length < 6) {
+      el.newPasswordInput.focus();
+      showToast('新密码至少需要 6 位', 'error');
+      return;
+    }
+    if (next !== confirm) {
+      el.confirmPasswordInput.focus();
+      showToast('两次输入的新密码不一致', 'error');
+      return;
+    }
+
+    setButtonBusy(el.savePasswordBtn, true, '修改中');
+    try {
+      await apiRequest('changePassword', {
+        method: 'POST',
+        body: { current: current, password: next }
+      });
+      el.currentPasswordInput.value = '';
+      el.newPasswordInput.value = '';
+      el.confirmPasswordInput.value = '';
+      showToast('密码已修改');
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      setButtonBusy(el.savePasswordBtn, false);
+    }
+  }
+
+  /** 退出登录 */
+  async function handleLogout() {
+    const confirmed = await askConfirm('退出登录', '确定退出当前账号？', '退出');
+    if (!confirmed) return;
+    try {
+      await apiRequest('logout', { method: 'POST' });
+    } catch (error) {
+      /* 会话已失效时直接跳转 */
+    }
+    window.location.href = 'login.html';
+  }
+
   /** 保存诗句列表 */
   async function handleSavePoems() {
     const lines = el.poemInput.value
@@ -4310,6 +4409,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       }
     });
     el.savePoemsBtn.addEventListener('click', handleSavePoems);
+    el.savePasswordBtn.addEventListener('click', handleChangePassword);
+    el.logoutBtn.addEventListener('click', handleLogout);
     el.importBtn.addEventListener('click', function () { el.csvInput.click(); });
     el.csvInput.addEventListener('change', handleCsvImport);
     el.errorRetry.addEventListener('click', function () { loadSchedule(true); });
@@ -4475,6 +4576,21 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     applyTheme(readStoredTheme(), false); // 先用本机缓存配色，避免首屏闪色
     applyColorMode(readStoredMode(), false);
     updateTimeTrigger();
+
+    // 先确认登录状态；未登录时直接进入登录页
+    let user = null;
+    try {
+      user = await apiRequest('session');
+    } catch (error) {
+      user = null;
+    }
+    if (!user) {
+      window.location.replace('login.html');
+      return;
+    }
+    state.user = user;
+    renderAccount();
+
     document.body.classList.add('is-ready');
 
     // 课程表与用户信息互不依赖，并行读取

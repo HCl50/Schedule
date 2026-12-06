@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F7F3EC">
+<title>管理后台 · 课程表</title>
+<style>
+  :root {
+    --paper: #F7F3EC;
+    --card: #FFFDFA;
+    --tint: #F1ECE4;
+    --tint-strong: #E7E1D6;
+    --line: rgba(30, 28, 23, 0.10);
+    --line-strong: rgba(30, 28, 23, 0.18);
+    --ink: #1E1C17;
+    --ink-2: #57544C;
+    --ink-3: #756F66;
+    --primary: #2A6255;
+    --primary-hover: #234F45;
+    --on-primary: #FFFFFF;
+    --primary-container: #C3E5D8;
+    --on-primary-container: #0C231D;
+    --danger: #A4453B;
+    --danger-soft: #FBEFEC;
+    --radius-xl: 28px;
+    --radius-lg: 20px;
+    --radius-md: 14px;
+    --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--ink);
+    background: var(--paper);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, p { margin: 0; }
+  button { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; }
+  a { color: inherit; text-decoration: none; }
+
+  .page { max-width: 1280px; margin: 0 auto; padding: 32px 32px 64px; }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 28px;
+  }
+  .topbar h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+  .topbar p { margin-top: 4px; font-size: 12.5px; color: var(--ink-3); }
+  .topbar-actions { display: flex; align-items: center; gap: 8px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 38px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--card);
+    font-size: 13.5px;
+    font-weight: 500;
+    transition: background-color 180ms ease, border-color 180ms ease;
+  }
+  .btn:hover { background: var(--tint); }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+  }
+  .stat {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--card);
+  }
+  .stat-label { font-size: 12px; color: var(--ink-3); }
+  .stat-value {
+    margin-top: 8px;
+    font-family: var(--font-mono);
+    font-size: 26px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+  .stat-value.is-compact {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    letter-spacing: 0;
+  }
+  .stat-note { margin-top: 4px; font-size: 11.5px; color: var(--ink-3); }
+
+  .panel {
+    margin-top: 20px;
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+  }
+  .panel-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .panel-head h2 { font-size: 16px; font-weight: 500; }
+  .panel-head p { margin-top: 4px; font-size: 12.5px; color: var(--ink-3); }
+
+  .table-wrap { margin-top: 16px; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-md); }
+  table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 11px 12px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { background: var(--tint); color: var(--ink-3); font-weight: 500; }
+  tr:last-child td { border-bottom: none; }
+  td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  td.user { font-weight: 500; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    background: var(--tint);
+    color: var(--ink-2);
+  }
+  .badge.is-admin { background: var(--primary-container); color: var(--on-primary-container); }
+  .badge.is-on { background: var(--primary-container); color: var(--on-primary-container); }
+  .muted { color: var(--ink-3); }
+
+  .error {
+    margin-top: 16px;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-size: 13px;
+  }
+
+  .loading {
+    margin-top: 40px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+
+  .wallpaper-note {
+    margin-top: 16px;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: var(--tint);
+    font-size: 12.5px;
+    color: var(--ink-2);
+    line-height: 1.7;
+    word-break: break-word;
+  }
+
+  @media (max-width: 720px) {
+    .page { padding: 20px 16px 48px; }
+    .topbar h1 { font-size: 21px; }
+    .panel { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <div>
+      <h1>管理后台</h1>
+      <p id="adminMeta">正在读取数据概览…</p>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn" href="index.html">返回应用</a>
+      <button class="btn" id="logoutBtn" type="button">退出登录</button>
+    </div>
+  </header>
+
+  <div class="loading" id="loading">正在加载…</div>
+  <div class="error" id="errorBox" role="alert" hidden></div>
+
+  <main id="content" hidden>
+    <section class="stats" id="statGrid" aria-label="数据概览"></section>
+
+    <section class="panel" aria-labelledby="wallpaperHeading">
+      <div class="panel-head">
+        <div>
+          <h2 id="wallpaperHeading">今日壁纸</h2>
+          <p>来自 wallpaper.php 生成的每日壁纸数据</p>
+        </div>
+      </div>
+      <div class="wallpaper-note" id="wallpaperNote">暂无壁纸数据</div>
+    </section>
+
+    <section class="panel" aria-labelledby="usersHeading">
+      <div class="panel-head">
+        <div>
+          <h2 id="usersHeading">用户列表</h2>
+          <p id="usersMeta">—</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>用户</th>
+              <th>角色</th>
+              <th>显示名</th>
+              <th>主题</th>
+              <th>必应壁纸</th>
+              <th>课程时段</th>
+              <th>日程</th>
+              <th>待办</th>
+              <th>数据体积</th>
+              <th>注册时间</th>
+              <th>最近登录</th>
+            </tr>
+          </thead>
+          <tbody id="userRows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  var loading = document.getElementById('loading');
+  var errorBox = document.getElementById('errorBox');
+  var content = document.getElementById('content');
+  var statGrid = document.getElementById('statGrid');
+  var userRows = document.getElementById('userRows');
+  var usersMeta = document.getElementById('usersMeta');
+  var wallpaperNote = document.getElementById('wallpaperNote');
+  var adminMeta = document.getElementById('adminMeta');
+
+  function apiRequest(action, options) {
+    var opts = options || {};
+    var url = new URL('api.php', window.location.href);
+    url.searchParams.set('action', action);
+    var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: {} };
+    if (opts.body != null) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(opts.body);
+    }
+    return fetch(url.toString(), init).then(function (response) {
+      return response.json().catch(function () {
+        throw new Error('服务器返回了非 JSON 响应（HTTP ' + response.status + '）');
+      }).then(function (payload) {
+        if (!payload || payload.ok !== true) {
+          var error = new Error((payload && payload.error) || '请求失败');
+          error.status = response.status;
+          throw error;
+        }
+        return payload.data;
+      });
+    });
+  }
+
+  function formatBytes(bytes) {
+    var value = Number(bytes) || 0;
+    if (value < 1024) return value + ' B';
+    if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+    return (value / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function formatDate(value) {
+    if (!value) return '—';
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return value;
+    return date.toLocaleString('zh-CN', { hour12: false });
+  }
+
+  function statCard(label, value, note, compact) {
+    var card = document.createElement('div');
+    card.className = 'stat';
+    var labelNode = document.createElement('p');
+    labelNode.className = 'stat-label';
+    labelNode.textContent = label;
+    var valueNode = document.createElement('p');
+    valueNode.className = 'stat-value' + (compact ? ' is-compact' : '');
+    valueNode.textContent = String(value);
+    card.append(labelNode, valueNode);
+    if (note) {
+      var noteNode = document.createElement('p');
+      noteNode.className = 'stat-note';
+      noteNode.textContent = note;
+      card.appendChild(noteNode);
+    }
+    return card;
+  }
+
+  function cell(text, className) {
+    var td = document.createElement('td');
+    if (className) td.className = className;
+    td.textContent = text;
+    return td;
+  }
+
+  function renderStats(stats) {
+    statGrid.replaceChildren();
+    statGrid.append(
+      statCard('注册用户', stats.totalUsers, '含管理员'),
+      statCard('管理员', stats.adminUsers, ''),
+      statCard('壁纸主题', stats.wallpaperUsers, '启用必应壁纸'),
+      statCard('课程时段', stats.totalCourses, '全部用户合计'),
+      statCard('日程', stats.totalEvents, ''),
+      statCard('待办', stats.totalTodos, '已完成 ' + stats.doneTodos + ' 项'),
+      statCard('数据体积', formatBytes(stats.dataBytes), 'JSON 文件合计'),
+      statCard('最近登录', formatDate(stats.lastLoginAt), '', true)
+    );
+  }
+
+  function renderUsers(users) {
+    userRows.replaceChildren();
+    usersMeta.textContent = '共 ' + users.length + ' 位用户';
+
+    users.forEach(function (user) {
+      var tr = document.createElement('tr');
+      tr.appendChild(cell(user.username, 'user'));
+
+      var roleTd = document.createElement('td');
+      var role = document.createElement('span');
+      role.className = 'badge' + (user.role === 'admin' ? ' is-admin' : '');
+      role.textContent = user.role === 'admin' ? '管理员' : '用户';
+      roleTd.appendChild(role);
+      tr.appendChild(roleTd);
+
+      tr.appendChild(cell(user.name || '—'));
+      tr.appendChild(cell(user.theme || '—'));
+
+      var wallpaperTd = document.createElement('td');
+      var wallpaper = document.createElement('span');
+      wallpaper.className = 'badge' + (user.wallpaper ? ' is-on' : '');
+      wallpaper.textContent = user.wallpaper ? '开启' : '关闭';
+      wallpaperTd.appendChild(wallpaper);
+      tr.appendChild(wallpaperTd);
+
+      tr.appendChild(cell(String(user.courses), 'num'));
+      tr.appendChild(cell(String(user.events), 'num'));
+      tr.appendChild(cell(user.todos + ' / ' + user.doneTodos, 'num'));
+      tr.appendChild(cell(formatBytes(user.dataBytes), 'num'));
+      tr.appendChild(cell(formatDate(user.createdAt), 'muted'));
+      tr.appendChild(cell(formatDate(user.lastLoginAt), 'muted'));
+      userRows.appendChild(tr);
+    });
+  }
+
+  function renderWallpaper(wallpaper) {
+    if (!wallpaper) {
+      wallpaperNote.textContent = '暂无壁纸数据，请先运行 wallpaper.php';
+      return;
+    }
+    var parts = [];
+    if (wallpaper.date) parts.push('日期：' + wallpaper.date);
+    if (wallpaper.title) parts.push('标题：' + wallpaper.title);
+    if (wallpaper.copyright) parts.push('描述：' + wallpaper.copyright);
+    if (wallpaper.updatedAt) parts.push('更新时间：' + formatDate(wallpaper.updatedAt));
+    wallpaperNote.textContent = parts.join('  ·  ');
+  }
+
+  function showError(message) {
+    loading.hidden = true;
+    errorBox.hidden = false;
+    errorBox.textContent = message;
+  }
+
+  document.getElementById('logoutBtn').addEventListener('click', function () {
+    apiRequest('logout', { method: 'POST' }).catch(function () {}).then(function () {
+      window.location.href = 'login.html';
+    });
+  });
+
+  apiRequest('session').then(function (user) {
+    if (!user) {
+      window.location.replace('login.html');
+      return;
+    }
+    if (user.role !== 'admin') {
+      showError('当前账号不是管理员，无权访问后台。');
+      return;
+    }
+
+    adminMeta.textContent = '当前管理员：' + user.username + ' · ' + formatDate(new Date().toISOString());
+
+    return apiRequest('adminOverview').then(function (data) {
+      loading.hidden = true;
+      content.hidden = false;
+      renderStats(data.stats);
+      renderUsers(data.users);
+      renderWallpaper(data.wallpaper);
+    }).catch(function (error) {
+      if (error.status === 401) {
+        window.location.replace('login.html');
+        return;
+      }
+      if (error.status === 403) {
+        showError('需要管理员权限才能查看数据。');
+        return;
+      }
+      showError(error.message);
+    });
+  }).catch(function (error) {
+    if (error.status === 401) {
+      window.location.replace('login.html');
+      return;
+    }
+    showError(error.message);
+  });
+})();
+</script>
+</body>
+</html>

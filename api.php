@@ -3,35 +3,54 @@
  * 课程表后端 API（PHP 7.4+）
  *
  * 单入口，通过 ?action=xxx 区分操作：
- *   GET  getSchedule   读取整份课程表（不存在时自动创建默认数据）
- *   POST importCsv     上传 CSV 覆盖课程部分（multipart/form-data，字段名 file）
- *   POST saveSchedule  用请求体整体覆盖数据（JSON）
- *   POST addEvent      新增日程        { date: "YYYY-MM-DD", title, time? }
- *   POST deleteEvent   删除日程        { id }
- *   POST addTodo       新增提醒        { text }
- *   POST toggleTodo    勾选/取消提醒    { id, done }
- *   POST deleteTodo    删除提醒        { id }
- *   GET  getProfile    读取用户信息（用户名 / 配色 / 诗句 / 显示选项，不存在时自动创建）
- *   POST saveProfile   增量更新用户信息 { name?, theme?, colorMode?, poems?, poem?, wallpaper?, showSeconds? }
- *   GET  getWallpaper  读取 wallpaper.php 生成的必应每日壁纸与莫奈配色（尚未生成时返回 null）
+ *   GET  session        读取当前登录用户（未登录返回 null）
+ *   POST register       注册并登录          { username, password }
+ *   POST login          登录                { username, password }
+ *   POST logout         退出登录
+ *   POST changePassword 修改密码            { current, password }
+ *   GET  getSchedule    读取当前用户的课程、日程与待办
+ *   POST importCsv      上传 CSV 覆盖课程部分（multipart/form-data，字段名 file）
+ *   POST saveSchedule   用请求体整体覆盖当前用户数据（JSON）
+ *   POST addEvent       新增日程            { date: "YYYY-MM-DD", title, time? }
+ *   POST deleteEvent    删除日程            { id }
+ *   POST addTodo        新增提醒            { text }
+ *   POST toggleTodo     勾选/取消提醒        { id, done }
+ *   POST deleteTodo     删除提醒            { id }
+ *   GET  getProfile     读取当前用户信息
+ *   POST saveProfile    增量更新当前用户信息
+ *   GET  getWallpaper   读取每日壁纸与莫奈配色（公开，尚未生成时返回 null）
+ *   GET  adminOverview  管理后台概览（仅管理员）
  *
- * 数据文件：同目录 schedule.json（课程 / 日程 / 提醒）、user.json（用户信息）与
- * wallpaper.json（每日壁纸与配色），需保证 PHP 对该目录有写权限。
- * 安全提示：
- *   - 脚本会在首次初始化时写入 .htaccess，禁止 Apache 直接访问这三个 JSON 文件；
- *   - 若使用 Nginx，请在站点配置中拒绝 /schedule.json、/user.json 与 /wallpaper.json 的请求；
- *   - PHP 内置服务器（php -S）不读取 .htaccess，仅适合本地调试；
- *   - 更彻底的做法是把目录放到 Web 根目录之外（此时请同步修改 DATA_FILE / PROFILE_FILE）。
+ * 数据文件：
+ *   schedule.json        默认课程表模板（注册新用户时复制）
+ *   user.json            默认个人设置模板（诗句库等）
+ *   users.json           账号列表（含加盐 MD5 密码）
+ *   data/{userId}/       每个用户独立的数据目录
+ *     schedule.json      课程 / 日程 / 提醒
+ *     profile.json       用户名 / 配色 / 诗句 / 显示选项
+ *   wallpaper.json       必应每日壁纸与配色（由 wallpaper.php 生成）
+ *
+ * 密码：md5('llcjbx' . password)，盐固定为 llcjbx。
+ * 默认管理员：admin / admin123，请在登录后尽快在「账户」中修改密码。
  */
 
 declare(strict_types=1);
 
-/** 课程数据文件路径 */
-const DATA_FILE = __DIR__ . '/schedule.json';
-/** 用户信息文件路径（用户名、配色、诗句、显示选项） */
-const PROFILE_FILE = __DIR__ . '/user.json';
-/** 每日壁纸与配色文件路径（由 wallpaper.php 生成） */
+/** 默认课程表模板 */
+const TEMPLATE_SCHEDULE_FILE = __DIR__ . '/schedule.json';
+/** 默认个人设置模板 */
+const TEMPLATE_PROFILE_FILE = __DIR__ . '/user.json';
+/** 账号文件 */
+const USERS_FILE = __DIR__ . '/users.json';
+/** 用户数据目录 */
+const DATA_DIR = __DIR__ . '/data';
+/** 每日壁纸与配色文件 */
 const WALLPAPER_FILE = __DIR__ . '/wallpaper.json';
+/** 密码盐 */
+const PASSWORD_SALT = 'llcjbx';
+/** 默认管理员账号，仅首次创建 users.json 时写入 */
+const ADMIN_USERNAME = 'admin';
+const ADMIN_PASSWORD = 'admin123';
 /** 上传 CSV 的大小上限（1 MB） */
 const MAX_CSV_BYTES = 1048576;
 /** 默认星期列 */
@@ -71,6 +90,18 @@ final class ApiError extends Exception
 {
 }
 
+if (session_status() === PHP_SESSION_NONE) {
+    session_name('schedule_sid');
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path' => '/',
+        'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    session_start();
+}
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -90,24 +121,55 @@ try {
    ============================================================= */
 function dispatch(): void
 {
-    // 每次请求都确认数据文件受保护，兼容已有部署升级后新增 wallpaper.json 的情况
+    ensureDataDir();
     protectDataFile();
+    ensureUsersFile();
 
     $action = isset($_GET['action']) ? (string) $_GET['action'] : '';
 
     switch ($action) {
+        case 'session':
+            requireMethod('GET');
+            $user = currentUser();
+            respond(['ok' => true, 'data' => $user ? safeUser($user) : null]);
+            break;
+
+        case 'register':
+            requireMethod('POST');
+            respond(['ok' => true, 'data' => registerUser(jsonBody())]);
+            break;
+
+        case 'login':
+            requireMethod('POST');
+            respond(['ok' => true, 'data' => loginUser(jsonBody())]);
+            break;
+
+        case 'logout':
+            requireMethod('POST');
+            respond(['ok' => true, 'data' => logoutUser()]);
+            break;
+
+        case 'changePassword':
+            requireMethod('POST');
+            requireLogin();
+            respond(['ok' => true, 'data' => changePassword(jsonBody())]);
+            break;
+
         case 'getSchedule':
             requireMethod('GET');
+            requireLogin();
             respond(['ok' => true, 'data' => loadSchedule()]);
             break;
 
         case 'importCsv':
             requireMethod('POST');
+            requireLogin();
             respond(['ok' => true, 'data' => importCsv()]);
             break;
 
         case 'saveSchedule':
             requireMethod('POST');
+            requireLogin();
             $body = jsonBody();
             $payload = null;
             if (isset($body['courses']) && is_array($body['courses'])) {
@@ -123,42 +185,55 @@ function dispatch(): void
 
         case 'addEvent':
             requireMethod('POST');
+            requireLogin();
             respond(['ok' => true, 'data' => ['event' => addEvent(jsonBody())]]);
             break;
 
         case 'deleteEvent':
             requireMethod('POST');
+            requireLogin();
             respond(['ok' => true, 'data' => deleteEvent(jsonBody())]);
             break;
 
         case 'addTodo':
             requireMethod('POST');
+            requireLogin();
             respond(['ok' => true, 'data' => ['todo' => addTodo(jsonBody())]]);
             break;
 
         case 'toggleTodo':
             requireMethod('POST');
+            requireLogin();
             respond(['ok' => true, 'data' => ['todo' => toggleTodo(jsonBody())]]);
             break;
 
         case 'deleteTodo':
             requireMethod('POST');
+            requireLogin();
             respond(['ok' => true, 'data' => deleteTodo(jsonBody())]);
             break;
 
         case 'getProfile':
             requireMethod('GET');
+            requireLogin();
             respond(['ok' => true, 'data' => loadProfile()]);
             break;
 
         case 'saveProfile':
             requireMethod('POST');
+            requireLogin();
             respond(['ok' => true, 'data' => saveProfilePatch(jsonBody())]);
             break;
 
         case 'getWallpaper':
             requireMethod('GET');
             respond(['ok' => true, 'data' => loadWallpaper()]);
+            break;
+
+        case 'adminOverview':
+            requireMethod('GET');
+            requireAdmin();
+            respond(['ok' => true, 'data' => adminOverview()]);
             break;
 
         default:
@@ -207,7 +282,7 @@ function generateId(): string
     try {
         return bin2hex(random_bytes(8));
     } catch (Throwable $error) {
-        return uniqid('', true);
+        return md5(uniqid('', true));
     }
 }
 
@@ -235,42 +310,388 @@ function removeBom(string $text): string
     return (string) preg_replace('/^\xEF\xBB\xBF/', '', $text);
 }
 
-/* =============================================================
-   数据文件读写
-   ============================================================= */
-
-/** 首次运行时创建默认数据文件，并尝试阻止 Web 直接访问 */
-function ensureDataFile(): void
+/** 用户名归一化，用于大小写不敏感查重与登录 */
+function usernameKey(string $username): string
 {
-    if (file_exists(DATA_FILE)) {
-        return;
-    }
-    writeJsonFile(defaultSchedule());
-    @chmod(DATA_FILE, 0644);
-    protectDataFile();
+    return function_exists('mb_strtolower') ? mb_strtolower($username, 'UTF-8') : strtolower($username);
 }
 
-/** 首次运行时创建默认用户文件 */
-function ensureProfileFile(): void
+/** 校验用户名：2-20 位中文、字母、数字或下划线 */
+function validateUsername(string $username): void
 {
-    if (file_exists(PROFILE_FILE)) {
-        return;
+    if (!preg_match('/^[A-Za-z0-9_\x{4e00}-\x{9fa5}]{2,20}$/u', $username)) {
+        throw new ApiError('用户名需为 2-20 位中文、字母、数字或下划线', 422);
     }
-    writeJsonAtomic(PROFILE_FILE, normalizeProfile(defaultProfile()));
-    @chmod(PROFILE_FILE, 0644);
-    protectDataFile();
+}
+
+/** 校验密码长度 */
+function validatePassword(string $password): void
+{
+    $length = strlen($password);
+    if ($length < 6 || $length > 64) {
+        throw new ApiError('密码长度需为 6-64 位', 422);
+    }
+}
+
+/** 加盐 MD5（盐固定为 llcjbx） */
+function hashPassword(string $password): string
+{
+    return md5(PASSWORD_SALT . $password);
+}
+
+function verifyPassword(string $password, string $hash): bool
+{
+    return hash_equals($hash, hashPassword($password));
+}
+
+/* =============================================================
+   账号与登录状态
+   ============================================================= */
+
+/** 对外可见的用户字段，不包含密码 */
+function safeUser(array $user): array
+{
+    return [
+        'id' => (string) $user['id'],
+        'username' => (string) $user['username'],
+        'role' => (string) $user['role'],
+        'createdAt' => (string) $user['createdAt'],
+        'lastLoginAt' => (string) $user['lastLoginAt'],
+    ];
+}
+
+/** 读取当前登录用户；未登录或账号已失效时返回 null */
+function currentUser(): ?array
+{
+    if (empty($_SESSION['uid']) || !is_string($_SESSION['uid'])) {
+        return null;
+    }
+    $store = loadUsersStore();
+    foreach ($store['users'] as $user) {
+        if ($user['id'] === $_SESSION['uid']) {
+            return $user;
+        }
+    }
+    return null;
+}
+
+function requireLogin(): array
+{
+    $user = currentUser();
+    if ($user === null) {
+        throw new ApiError('请先登录', 401);
+    }
+    return $user;
+}
+
+function requireAdmin(): array
+{
+    $user = requireLogin();
+    if (($user['role'] ?? '') !== 'admin') {
+        throw new ApiError('需要管理员权限', 403);
+    }
+    return $user;
+}
+
+/** 归一化账号文件 */
+function normalizeUsersStore($data): array
+{
+    $users = [];
+    if (is_array($data) && isset($data['users']) && is_array($data['users'])) {
+        foreach ($data['users'] as $user) {
+            if (!is_array($user)) {
+                continue;
+            }
+            $id = (isset($user['id']) && is_string($user['id'])) ? trim($user['id']) : '';
+            $username = (isset($user['username']) && is_string($user['username']))
+                ? trim($user['username'])
+                : '';
+            $hash = (isset($user['passwordHash']) && is_string($user['passwordHash']))
+                ? $user['passwordHash']
+                : '';
+            if ($id === '' || !preg_match('/^[a-f0-9]{16,32}$/', $id) || $username === '' || $hash === '') {
+                continue;
+            }
+            $role = (isset($user['role']) && $user['role'] === 'admin') ? 'admin' : 'user';
+            $users[] = [
+                'id' => $id,
+                'username' => $username,
+                'usernameKey' => (isset($user['usernameKey']) && is_string($user['usernameKey']) && $user['usernameKey'] !== '')
+                    ? $user['usernameKey']
+                    : usernameKey($username),
+                'passwordHash' => $hash,
+                'role' => $role,
+                'createdAt' => (isset($user['createdAt']) && is_string($user['createdAt']))
+                    ? $user['createdAt']
+                    : date('c'),
+                'lastLoginAt' => (isset($user['lastLoginAt']) && is_string($user['lastLoginAt']))
+                    ? $user['lastLoginAt']
+                    : '',
+            ];
+        }
+    }
+    return ['version' => 1, 'users' => $users];
+}
+
+/** 共享锁读取文件，避免读到正在写入的半份 JSON */
+function readFileShared(string $path)
+{
+    $handle = @fopen($path, 'rb');
+    if ($handle === false) {
+        return false;
+    }
+    @flock($handle, LOCK_SH);
+    $raw = stream_get_contents($handle);
+    @flock($handle, LOCK_UN);
+    fclose($handle);
+    return $raw;
+}
+
+/** 读取账号文件（不存在时自动创建默认管理员） */
+function loadUsersStore(): array
+{
+    ensureUsersFile();
+    $raw = readFileShared(USERS_FILE);
+    if ($raw === false) {
+        throw new ApiError('无法读取账号文件，请检查目录写入权限', 500);
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        throw new ApiError('账号文件不是合法的 JSON，请检查 users.json', 500);
+    }
+    return normalizeUsersStore($decoded);
+}
+
+/** 首次运行时创建账号文件与默认管理员 */
+function ensureUsersFile(): void
+{
+    ensureDataDir();
+
+    if (is_file(USERS_FILE)) {
+        $raw = readFileShared(USERS_FILE);
+        $decoded = ($raw === false) ? null : json_decode($raw, true);
+        $store = normalizeUsersStore($decoded);
+        if ($store['users'] !== []) {
+            return;
+        }
+    }
+
+    $admin = [
+        'id' => generateId(),
+        'username' => ADMIN_USERNAME,
+        'usernameKey' => usernameKey(ADMIN_USERNAME),
+        'passwordHash' => hashPassword(ADMIN_PASSWORD),
+        'role' => 'admin',
+        'createdAt' => date('c'),
+        'lastLoginAt' => '',
+    ];
+    writeJsonAtomic(USERS_FILE, ['version' => 1, 'users' => [$admin]]);
+    ensureUserDataFiles($admin);
+}
+
+/**
+ * 加锁读改写账号文件
+ * @return array{store: array, result: mixed}
+ */
+function mutateUsers(callable $mutator): array
+{
+    ensureUsersFile();
+
+    $handle = @fopen(USERS_FILE, 'c+');
+    if ($handle === false) {
+        throw new ApiError('无法打开账号文件，请检查目录写入权限', 500);
+    }
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        throw new ApiError('无法锁定账号文件', 500);
+    }
+
+    try {
+        $raw = stream_get_contents($handle);
+        $decoded = ($raw === false || trim($raw) === '') ? null : json_decode($raw, true);
+        $store = normalizeUsersStore($decoded);
+        $result = $mutator($store);
+
+        $json = json_encode(
+            $store,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT
+        );
+        if ($json === false) {
+            throw new ApiError('账号数据编码失败', 500);
+        }
+
+        rewind($handle);
+        if (!ftruncate($handle, 0) || fwrite($handle, $json) === false) {
+            throw new ApiError('写入账号文件失败，请检查目录写入权限', 500);
+        }
+        fflush($handle);
+
+        return ['store' => $store, 'result' => $result];
+    } finally {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+    }
+}
+
+/** 注册新用户并写入默认课程与个人设置 */
+function registerUser(array $body): array
+{
+    $username = isset($body['username']) ? trim((string) $body['username']) : '';
+    $password = isset($body['password']) ? (string) $body['password'] : '';
+
+    validateUsername($username);
+    validatePassword($password);
+
+    $user = [
+        'id' => generateId(),
+        'username' => $username,
+        'usernameKey' => usernameKey($username),
+        'passwordHash' => hashPassword($password),
+        'role' => 'user',
+        'createdAt' => date('c'),
+        'lastLoginAt' => date('c'),
+    ];
+
+    // 先创建用户数据目录；若用户名冲突再清理
+    ensureUserDataFiles($user);
+
+    try {
+        $outcome = mutateUsers(function (array &$store) use ($user): array {
+            foreach ($store['users'] as $existing) {
+                if ($existing['usernameKey'] === $user['usernameKey']) {
+                    throw new ApiError('该用户名已被注册', 409);
+                }
+            }
+            $store['users'][] = $user;
+            return $user;
+        });
+        $user = $outcome['result'];
+    } catch (Throwable $error) {
+        removeUserDataDir($user['id']);
+        throw $error;
+    }
+
+    session_regenerate_id(true);
+    $_SESSION['uid'] = $user['id'];
+    return safeUser($user);
+}
+
+/** 登录并更新最近登录时间 */
+function loginUser(array $body): array
+{
+    $username = isset($body['username']) ? trim((string) $body['username']) : '';
+    $password = isset($body['password']) ? (string) $body['password'] : '';
+    $key = usernameKey($username);
+
+    $store = loadUsersStore();
+    $matched = null;
+    foreach ($store['users'] as $user) {
+        if ($user['usernameKey'] === $key) {
+            $matched = $user;
+            break;
+        }
+    }
+    if ($matched === null || !verifyPassword($password, $matched['passwordHash'])) {
+        throw new ApiError('用户名或密码错误', 401);
+    }
+
+    $outcome = mutateUsers(function (array &$store) use ($matched): array {
+        foreach ($store['users'] as $index => $user) {
+            if ($user['id'] === $matched['id']) {
+                $store['users'][$index]['lastLoginAt'] = date('c');
+                return $store['users'][$index];
+            }
+        }
+        throw new ApiError('账号不存在', 401);
+    });
+
+    $user = $outcome['result'];
+    ensureUserDataFiles($user);
+    session_regenerate_id(true);
+    $_SESSION['uid'] = $user['id'];
+    return safeUser($user);
+}
+
+/** 退出登录 */
+function logoutUser(): array
+{
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(
+            session_name(),
+            '',
+            time() - 42000,
+            $params['path'],
+            $params['domain'],
+            $params['secure'],
+            $params['httponly']
+        );
+    }
+    session_destroy();
+    return ['loggedOut' => true];
+}
+
+/** 修改当前用户密码 */
+function changePassword(array $body): array
+{
+    $user = requireLogin();
+    $current = isset($body['current']) ? (string) $body['current'] : '';
+    $password = isset($body['password']) ? (string) $body['password'] : '';
+
+    validatePassword($password);
+    if (!verifyPassword($current, $user['passwordHash'])) {
+        throw new ApiError('当前密码不正确', 422);
+    }
+
+    mutateUsers(function (array &$store) use ($user, $password): bool {
+        foreach ($store['users'] as $index => $item) {
+            if ($item['id'] === $user['id']) {
+                $store['users'][$index]['passwordHash'] = hashPassword($password);
+                return true;
+            }
+        }
+        throw new ApiError('账号不存在', 401);
+    });
+
+    session_regenerate_id(true);
+    return ['changed' => true];
+}
+
+/* =============================================================
+   用户数据文件
+   ============================================================= */
+
+/** 数据目录与访问保护 */
+function ensureDataDir(): void
+{
+    if (!is_dir(DATA_DIR) && !@mkdir(DATA_DIR, 0755, true) && !is_dir(DATA_DIR)) {
+        throw new ApiError('无法创建用户数据目录', 500);
+    }
+    $htaccess = DATA_DIR . '/.htaccess';
+    if (!is_file($htaccess)) {
+        $rules = "<IfModule mod_authz_core.c>\n"
+            . "  Require all denied\n"
+            . "</IfModule>\n"
+            . "<IfModule !mod_authz_core.c>\n"
+            . "  Order allow,deny\n"
+            . "  Deny from all\n"
+            . "</IfModule>\n";
+        @file_put_contents($htaccess, $rules, LOCK_EX);
+    }
 }
 
 /** 通过 .htaccess 拒绝 Apache 直接访问数据文件（Nginx 需在站点配置中处理） */
 function protectDataFile(): void
 {
     $htaccess = __DIR__ . '/.htaccess';
+    $marker = '# schedule-data-protection';
     $existing = @file_get_contents($htaccess);
-    if ($existing !== false && strpos($existing, 'wallpaper.json') !== false) {
+    if ($existing !== false && strpos($existing, $marker) !== false) {
         return;
     }
-    // 单引号保留正则里的反斜杠
-    $rules = '<FilesMatch "^(schedule|user|wallpaper)\.json$">' . "\n"
+    $rules = $marker . "\n"
+        . '<FilesMatch "^(schedule|user|users|wallpaper)\.json$">' . "\n"
         . "  <IfModule mod_authz_core.c>\n"
         . "    Require all denied\n"
         . "  </IfModule>\n"
@@ -279,32 +700,127 @@ function protectDataFile(): void
         . "    Deny from all\n"
         . "  </IfModule>\n"
         . "</FilesMatch>\n";
-    // 已有自定义规则时追加，避免覆盖
     if ($existing !== false && trim($existing) !== '') {
         $rules = rtrim($existing) . "\n\n" . $rules;
     }
     @file_put_contents($htaccess, $rules, LOCK_EX);
 }
 
-/** 读取数据文件（保证存在且可解析） */
+/** 用户数据目录 */
+function userDataDir(array $user): string
+{
+    $id = isset($user['id']) ? (string) $user['id'] : '';
+    if (!preg_match('/^[a-f0-9]{16,32}$/', $id)) {
+        throw new ApiError('用户 ID 不合法', 500);
+    }
+    return DATA_DIR . '/' . $id;
+}
+
+function userScheduleFile(array $user): string
+{
+    return userDataDir($user) . '/schedule.json';
+}
+
+function userProfileFile(array $user): string
+{
+    return userDataDir($user) . '/profile.json';
+}
+
+/** 创建当前用户的数据文件（不存在时从模板生成） */
+function ensureUserDataFiles(array $user): void
+{
+    $dir = userDataDir($user);
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+        throw new ApiError('无法创建用户数据目录', 500);
+    }
+
+    $scheduleFile = userScheduleFile($user);
+    if (!is_file($scheduleFile)) {
+        writeJsonAtomic($scheduleFile, defaultUserSchedule());
+    }
+
+    $profileFile = userProfileFile($user);
+    if (!is_file($profileFile)) {
+        writeJsonAtomic($profileFile, defaultProfileFor($user['username']));
+    }
+}
+
+/** 删除用户数据目录（注册失败回滚用） */
+function removeUserDataDir(string $id): void
+{
+    if (!preg_match('/^[a-f0-9]{16,32}$/', $id)) {
+        return;
+    }
+    $dir = DATA_DIR . '/' . $id;
+    @unlink($dir . '/schedule.json');
+    @unlink($dir . '/profile.json');
+    @rmdir($dir);
+}
+
+/** 新用户的默认课程数据：复制当前 schedule.json 的课程部分 */
+function defaultUserSchedule(): array
+{
+    $source = null;
+    if (is_file(TEMPLATE_SCHEDULE_FILE)) {
+        $raw = @file_get_contents(TEMPLATE_SCHEDULE_FILE);
+        $decoded = ($raw === false) ? null : json_decode($raw, true);
+        if (is_array($decoded)) {
+            $source = $decoded;
+        }
+    }
+    if ($source === null) {
+        $source = defaultSchedule();
+    }
+
+    $data = normalizeSchedule($source);
+    $data['events'] = [];
+    $data['todos'] = [];
+    $data['meta'] = [
+        'version' => 1,
+        'createdAt' => date('c'),
+        'updatedAt' => date('c'),
+    ];
+    return $data;
+}
+
+/** 新用户的默认个人设置：必应壁纸主题 + 模板中的诗句库 */
+function defaultProfileFor(string $username): array
+{
+    $source = [];
+    if (is_file(TEMPLATE_PROFILE_FILE)) {
+        $raw = @file_get_contents(TEMPLATE_PROFILE_FILE);
+        $decoded = ($raw === false) ? null : json_decode($raw, true);
+        if (is_array($decoded)) {
+            $source = $decoded;
+        }
+    }
+
+    $profile = normalizeProfile($source);
+    $profile['name'] = limitText($username, 20);
+    $profile['wallpaper'] = true; // 必应壁纸作为默认主题
+    $profile['poem'] = ['date' => '', 'text' => ''];
+    $profile['updatedAt'] = date('c');
+    return $profile;
+}
+
+/** 读取当前用户的课程数据（保证文件存在且可解析） */
 function loadSchedule(): array
 {
-    ensureDataFile();
+    $user = requireLogin();
+    ensureUserDataFiles($user);
 
-    $raw = @file_get_contents(DATA_FILE);
+    $raw = readFileShared(userScheduleFile($user));
     if ($raw === false) {
         throw new ApiError('无法读取数据文件，请检查目录写入权限', 500);
     }
-
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        throw new ApiError('数据文件不是合法的 JSON，请检查 schedule.json', 500);
+        throw new ApiError('数据文件不是合法的 JSON', 500);
     }
-
     return normalizeSchedule($data);
 }
 
-/** 原子写入（先写临时文件再改名），供课程数据与用户数据共用 */
+/** 原子写入（先写临时文件再改名） */
 function writeJsonAtomic(string $path, array $data): void
 {
     $json = json_encode(
@@ -328,21 +844,18 @@ function writeJsonAtomic(string $path, array $data): void
     }
 }
 
-function writeJsonFile(array $data): void
-{
-    writeJsonAtomic(DATA_FILE, $data);
-}
-
 /**
- * 加锁读改写：避免并发请求互相覆盖
+ * 加锁读改写当前用户的课程数据
  * @param callable $mutator 接收归一化数据（引用传递），返回本次操作结果
  * @return array{data: array, result: mixed}
  */
 function mutateSchedule(callable $mutator): array
 {
-    ensureDataFile();
+    $user = requireLogin();
+    ensureUserDataFiles($user);
+    $file = userScheduleFile($user);
 
-    $handle = @fopen(DATA_FILE, 'c+');
+    $handle = @fopen($file, 'c+');
     if ($handle === false) {
         throw new ApiError('无法打开数据文件，请检查目录写入权限', 500);
     }
@@ -355,10 +868,10 @@ function mutateSchedule(callable $mutator): array
         $raw = stream_get_contents($handle);
         $decoded = ($raw === false || trim($raw) === '') ? null : json_decode($raw, true);
         if ($decoded !== null && !is_array($decoded)) {
-            throw new ApiError('数据文件不是合法的 JSON，请检查 schedule.json', 500);
+            throw new ApiError('数据文件不是合法的 JSON', 500);
         }
 
-        $data = normalizeSchedule(is_array($decoded) ? $decoded : defaultSchedule());
+        $data = normalizeSchedule(is_array($decoded) ? $decoded : defaultUserSchedule());
         $result = $mutator($data);
         $data['meta']['updatedAt'] = date('c');
 
@@ -383,12 +896,13 @@ function mutateSchedule(callable $mutator): array
     }
 }
 
-/** 整体覆盖保存（供 saveSchedule 使用） */
+/** 整体覆盖保存当前用户数据 */
 function saveSchedule(array $data): array
 {
-    ensureDataFile();
+    $user = requireLogin();
+    ensureUserDataFiles($user);
     $data['meta']['updatedAt'] = date('c');
-    writeJsonFile($data);
+    writeJsonAtomic(userScheduleFile($user), $data);
     return $data;
 }
 
@@ -396,7 +910,7 @@ function saveSchedule(array $data): array
    数据结构
    ============================================================= */
 
-/** 默认课程表（首次运行写入） */
+/** 默认课程表（模板缺失时的兜底） */
 function defaultSchedule(): array
 {
     $days = DEFAULT_DAYS;
@@ -422,7 +936,6 @@ function defaultSchedule(): array
         $rows[] = ['time' => $time, 'cells' => $cells];
     }
 
-    // 晚自习：仅周一至周四，单元格带上值班老师，详情里展示
     $eveningTeachers = [
         '星期一' => '何杨',
         '星期二' => '吴错',
@@ -491,11 +1004,10 @@ function normalizeSchedule(array $data): array
             $cells = [];
             foreach ($days as $day) {
                 $value = isset($rawCells[$day]) ? $rawCells[$day] : '';
-                // 单元格可以是科目标题，也可以是带 room / note 的对象
                 $cells[$day] = (is_string($value) || is_array($value)) ? $value : '';
             }
 
-            $normalizedRow = $row; // 保留自定义字段
+            $normalizedRow = $row;
             $normalizedRow['time'] = $time;
             $normalizedRow['cells'] = $cells;
             $rows[] = $normalizedRow;
@@ -713,9 +1225,7 @@ function deleteTodo(array $body): array
    ============================================================= */
 
 /**
- * 解析上传的 CSV 并覆盖课程部分
- * CSV 约定：第一行第一列为表头（如"星期/时间"），其余列为星期名；
- *          之后每行第一列为时间段（如 8:00~8:45），其余列为对应科目。
+ * 解析上传的 CSV 并覆盖当前用户的课程部分
  */
 function importCsv(): array
 {
@@ -747,7 +1257,6 @@ function importCsv(): array
         throw new ApiError('无法读取上传的 CSV 文件', 500);
     }
 
-    // 显式传入 escape 参数，避免 PHP 8.4+ 的弃用提示污染 JSON 输出
     $header = fgetcsv($handle, 0, ',', '"', '');
     if (!is_array($header) || count($header) < 2) {
         fclose($handle);
@@ -822,7 +1331,7 @@ function csvUploadError(int $code): string
 }
 
 /* =============================================================
-   用户信息（用户名 / 配色 / 诗句）
+   用户信息（用户名 / 配色 / 诗句 / 显示选项）
    ============================================================= */
 
 /** 默认用户信息 */
@@ -897,23 +1406,98 @@ function normalizeProfile(array $data): array
     ];
 }
 
-/** 读取用户信息（文件不存在时自动创建） */
+/** 读取当前用户的个人设置 */
 function loadProfile(): array
 {
-    ensureProfileFile();
+    $user = requireLogin();
+    ensureUserDataFiles($user);
+    $file = userProfileFile($user);
 
-    $raw = @file_get_contents(PROFILE_FILE);
+    $raw = readFileShared($file);
     if ($raw === false) {
         throw new ApiError('无法读取用户数据文件，请检查目录写入权限', 500);
     }
-
     $data = json_decode($raw, true);
     if (!is_array($data)) {
-        throw new ApiError('用户数据文件不是合法的 JSON，请检查 user.json', 500);
+        throw new ApiError('用户数据文件不是合法的 JSON', 500);
     }
-
     return normalizeProfile($data);
 }
+
+/** 增量更新当前用户的个人设置 */
+function saveProfilePatch(array $patch): array
+{
+    $user = requireLogin();
+    $profile = loadProfile();
+
+    if (array_key_exists('name', $patch)) {
+        $name = is_string($patch['name']) ? trim($patch['name']) : '';
+        if ($name === '') {
+            throw new ApiError('用户名不能为空', 422);
+        }
+        $profile['name'] = limitText($name, 20);
+    }
+
+    if (array_key_exists('theme', $patch)) {
+        $theme = is_string($patch['theme']) ? $patch['theme'] : '';
+        if (!in_array($theme, PROFILE_THEMES, true)) {
+            throw new ApiError('未知的配色方案', 422);
+        }
+        $profile['theme'] = $theme;
+    }
+
+    if (array_key_exists('colorMode', $patch)) {
+        $colorMode = is_string($patch['colorMode']) ? $patch['colorMode'] : '';
+        if (!in_array($colorMode, PROFILE_COLOR_MODES, true)) {
+            throw new ApiError('未知的明暗模式', 422);
+        }
+        $profile['colorMode'] = $colorMode;
+    }
+
+    if (array_key_exists('wallpaper', $patch)) {
+        $profile['wallpaper'] = (bool) $patch['wallpaper'];
+    }
+
+    if (array_key_exists('showSeconds', $patch)) {
+        $profile['showSeconds'] = (bool) $patch['showSeconds'];
+    }
+
+    if (array_key_exists('poems', $patch)) {
+        $lines = [];
+        if (is_array($patch['poems'])) {
+            foreach ($patch['poems'] as $line) {
+                if (is_string($line) && trim($line) !== '') {
+                    $lines[] = limitText(trim($line), 120);
+                }
+            }
+        }
+        if ($lines === []) {
+            throw new ApiError('诗句列表不能为空', 422);
+        }
+        $profile['poems'] = array_slice($lines, 0, 300);
+        if (!in_array($profile['poem']['text'], $profile['poems'], true)) {
+            $profile['poem'] = ['date' => '', 'text' => ''];
+        }
+    }
+
+    if (array_key_exists('poem', $patch)) {
+        $poem = is_array($patch['poem']) ? $patch['poem'] : [];
+        $date = (isset($poem['date']) && is_string($poem['date'])) ? trim($poem['date']) : '';
+        $text = (isset($poem['text']) && is_string($poem['text'])) ? trim($poem['text']) : '';
+        if (!isValidDate($date) || $text === '') {
+            throw new ApiError('诗句记录格式不正确', 422);
+        }
+        $profile['poem'] = ['date' => $date, 'text' => limitText($text, 120)];
+    }
+
+    $profile['updatedAt'] = date('c');
+    writeJsonAtomic(userProfileFile($user), $profile);
+    return $profile;
+}
+
+/* =============================================================
+   每日壁纸
+   ============================================================= */
 
 /**
  * 读取 wallpaper.php 生成的每日壁纸数据
@@ -980,73 +1564,129 @@ function normalizeWallpaperColors($colors): array
     return $result;
 }
 
-/** 增量更新用户信息：只处理请求体里出现的字段 */
-function saveProfilePatch(array $patch): array
+/* =============================================================
+   管理后台
+   ============================================================= */
+
+/** 单个用户的数据摘要 */
+function buildUserSummary(array $user): array
 {
-    $profile = loadProfile();
+    $schedule = null;
+    $profile = null;
+    $bytes = 0;
 
-    if (array_key_exists('name', $patch)) {
-        $name = is_string($patch['name']) ? trim($patch['name']) : '';
-        if ($name === '') {
-            throw new ApiError('用户名不能为空', 422);
+    $scheduleFile = userScheduleFile($user);
+    if (is_file($scheduleFile)) {
+        $bytes += (int) @filesize($scheduleFile);
+        $raw = readFileShared($scheduleFile);
+        $decoded = ($raw === false) ? null : json_decode($raw, true);
+        if (is_array($decoded)) {
+            $schedule = normalizeSchedule($decoded);
         }
-        $profile['name'] = limitText($name, 20);
     }
 
-    if (array_key_exists('theme', $patch)) {
-        $theme = is_string($patch['theme']) ? $patch['theme'] : '';
-        if (!in_array($theme, PROFILE_THEMES, true)) {
-            throw new ApiError('未知的配色方案', 422);
+    $profileFile = userProfileFile($user);
+    if (is_file($profileFile)) {
+        $bytes += (int) @filesize($profileFile);
+        $raw = readFileShared($profileFile);
+        $decoded = ($raw === false) ? null : json_decode($raw, true);
+        if (is_array($decoded)) {
+            $profile = normalizeProfile($decoded);
         }
-        $profile['theme'] = $theme;
     }
 
-    if (array_key_exists('colorMode', $patch)) {
-        $colorMode = is_string($patch['colorMode']) ? $patch['colorMode'] : '';
-        if (!in_array($colorMode, PROFILE_COLOR_MODES, true)) {
-            throw new ApiError('未知的明暗模式', 422);
-        }
-        $profile['colorMode'] = $colorMode;
-    }
-
-    if (array_key_exists('wallpaper', $patch)) {
-        $profile['wallpaper'] = (bool) $patch['wallpaper'];
-    }
-
-    if (array_key_exists('showSeconds', $patch)) {
-        $profile['showSeconds'] = (bool) $patch['showSeconds'];
-    }
-
-    if (array_key_exists('poems', $patch)) {
-        $lines = [];
-        if (is_array($patch['poems'])) {
-            foreach ($patch['poems'] as $line) {
-                if (is_string($line) && trim($line) !== '') {
-                    $lines[] = limitText(trim($line), 120);
-                }
+    $courses = ($schedule !== null && isset($schedule['courses']['rows']) && is_array($schedule['courses']['rows']))
+        ? count($schedule['courses']['rows'])
+        : 0;
+    $days = ($schedule !== null && isset($schedule['courses']['days']) && is_array($schedule['courses']['days']))
+        ? count($schedule['courses']['days'])
+        : 0;
+    $events = ($schedule !== null && isset($schedule['events'])) ? count($schedule['events']) : 0;
+    $todos = ($schedule !== null && isset($schedule['todos'])) ? count($schedule['todos']) : 0;
+    $doneTodos = 0;
+    if ($schedule !== null) {
+        foreach ($schedule['todos'] as $todo) {
+            if (!empty($todo['done'])) {
+                $doneTodos += 1;
             }
         }
-        if ($lines === []) {
-            throw new ApiError('诗句列表不能为空', 422);
+    }
+
+    return [
+        'id' => (string) $user['id'],
+        'username' => (string) $user['username'],
+        'role' => (string) $user['role'],
+        'name' => $profile !== null ? $profile['name'] : '',
+        'theme' => $profile !== null ? $profile['theme'] : '',
+        'colorMode' => $profile !== null ? $profile['colorMode'] : '',
+        'wallpaper' => $profile !== null ? (bool) $profile['wallpaper'] : false,
+        'showSeconds' => $profile !== null ? (bool) $profile['showSeconds'] : false,
+        'days' => $days,
+        'courses' => $courses,
+        'events' => $events,
+        'todos' => $todos,
+        'doneTodos' => $doneTodos,
+        'dataBytes' => $bytes,
+        'createdAt' => (string) $user['createdAt'],
+        'lastLoginAt' => (string) $user['lastLoginAt'],
+    ];
+}
+
+/** 管理后台数据概览 */
+function adminOverview(): array
+{
+    $store = loadUsersStore();
+    $users = [];
+    $stats = [
+        'totalUsers' => 0,
+        'adminUsers' => 0,
+        'wallpaperUsers' => 0,
+        'totalCourses' => 0,
+        'totalEvents' => 0,
+        'totalTodos' => 0,
+        'doneTodos' => 0,
+        'dataBytes' => 0,
+        'lastLoginAt' => '',
+    ];
+
+    foreach ($store['users'] as $user) {
+        $summary = buildUserSummary($user);
+        $users[] = $summary;
+        $stats['totalUsers'] += 1;
+        if ($summary['role'] === 'admin') {
+            $stats['adminUsers'] += 1;
         }
-        $profile['poems'] = array_slice($lines, 0, 300);
-        // 当前诗句若已被删除，清空记录，前端会重新抽取
-        if (!in_array($profile['poem']['text'], $profile['poems'], true)) {
-            $profile['poem'] = ['date' => '', 'text' => ''];
+        if ($summary['wallpaper']) {
+            $stats['wallpaperUsers'] += 1;
+        }
+        $stats['totalCourses'] += $summary['courses'];
+        $stats['totalEvents'] += $summary['events'];
+        $stats['totalTodos'] += $summary['todos'];
+        $stats['doneTodos'] += $summary['doneTodos'];
+        $stats['dataBytes'] += $summary['dataBytes'];
+        if ($summary['lastLoginAt'] > $stats['lastLoginAt']) {
+            $stats['lastLoginAt'] = $summary['lastLoginAt'];
         }
     }
 
-    if (array_key_exists('poem', $patch)) {
-        $poem = is_array($patch['poem']) ? $patch['poem'] : [];
-        $date = (isset($poem['date']) && is_string($poem['date'])) ? trim($poem['date']) : '';
-        $text = (isset($poem['text']) && is_string($poem['text'])) ? trim($poem['text']) : '';
-        if (!isValidDate($date) || $text === '') {
-            throw new ApiError('诗句记录格式不正确', 422);
-        }
-        $profile['poem'] = ['date' => $date, 'text' => limitText($text, 120)];
-    }
+    $stats['dataBytes'] += (int) @filesize(USERS_FILE);
 
-    $profile['updatedAt'] = date('c');
-    writeJsonAtomic(PROFILE_FILE, $profile);
-    return $profile;
+    usort($users, function (array $a, array $b): int {
+        return strcmp($b['createdAt'], $a['createdAt']);
+    });
+
+    $wallpaper = loadWallpaper();
+
+    return [
+        'stats' => $stats,
+        'users' => $users,
+        'wallpaper' => $wallpaper === null ? null : [
+            'date' => $wallpaper['date'],
+            'url' => $wallpaper['url'],
+            'title' => $wallpaper['title'],
+            'copyright' => $wallpaper['copyright'],
+            'updatedAt' => $wallpaper['updatedAt'],
+        ],
+        'generatedAt' => date('c'),
+    ];
 }

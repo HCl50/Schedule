@@ -2,7 +2,7 @@
 当前版本：V1.0.1
 
 一个轻量的个人信息聚合平台：**原生前端 + PHP 单入口 API**，无需框架、无需数据库。
-课程、日程、待办与用户偏好全部存放在服务端 JSON 中，换设备打开即是同一份数据。
+支持注册登录，每个账号的课程、日程、待办与偏好独立存放在服务端 JSON 中，互不干扰；新账号会自动复制当前课程表作为默认课程安排。
 
 界面遵循 Material You 的克制风格，动画统一使用非线性缓动，桌面与手机分别采用表格 / 卡片布局。
 
@@ -10,6 +10,9 @@
 
 ## ✨ 功能一览
 
+- **账号系统**：注册 / 登录 / 退出，每个账号拥有独立的课程、日程、待办、诗句与外观偏好；新账号自动复制当前课程表作为默认课程
+- **账户安全**：密码使用加盐 MD5（盐为 `llcjbx`）存储，可在设置「账户」中修改密码
+- **管理后台**：管理员可查看数据概览、今日壁纸与全部用户列表
 - **实时课程状态**：上课中 / 课间 / 课前 / 已结束，剩余分钟数逐秒滚动更新，并预告下一节课
 - **完整周课程表**：桌面端表格、移动端按天卡片，点击任意课程查看备注与值班老师
 - **晚自习**：支持标注值班老师
@@ -18,7 +21,7 @@
 - **待办事项**：新增、勾选、删除（删除前弹窗确认），空状态在列表区域水平垂直居中
 - **月历与日程**：切换月份、点选日期添加日程，支持自定义时间选择器与删除确认
 - **主题系统**：6 套配色（墨绿 / 靛蓝 / 紫罗兰 / 赭橙 / 青瓷 / 石墨），每套均提供深色版本；支持始终浅色 / 始终深色 / 跟随系统
-- **必应每日壁纸**：可在「外观」中开启，壁纸固定为整页背景、不随页面滚动；开启后卡片切换为毛玻璃，并由 PHP GD 从壁纸中提取莫奈配色自动生成强调色
+- **必应每日壁纸**：新账号默认开启，壁纸固定为整页背景、不随页面滚动；开启后卡片切换为毛玻璃，并由 PHP GD 从壁纸中提取莫奈配色自动生成强调色
 - **显示秒钟**：可在「外观」中开启，主进度条上方的时间将精确到秒
 - **问候语与每日诗句**：按时间段显示「上午好，xxx」，用户名可在设置中修改；首屏问候语与诗句在上方留白区域居中，下方随机诗句每 24 小时更新一次，诗句库可自行编辑；壁纸模式下副标题改为显示壁纸图片描述
 - **CSV 导入**：在设置中导入课程表，仅覆盖课程，日程与待办保留
@@ -30,13 +33,20 @@
 
 ```
 schedule/
-├── index.html      # 单页前端：样式与脚本全部内联
-├── api.php         # 单入口 API：课程 / 日程 / 待办 / 用户信息 / 壁纸
-├── wallpaper.php   # 每日壁纸抓取与莫奈取色（可配置为定时任务）
-├── schedule.json   # 课程、日程、待办（首次运行自动生成）
-├── user.json       # 用户名、配色、明暗模式、显示选项、诗句（首次运行自动生成）
-├── wallpaper.json  # 必应壁纸 URL 与配色方案（运行 wallpaper.php 后生成）
-├── .htaccess       # 拒绝 Apache 直接访问上述 JSON
+├── index.html         # 主应用：课程、日程、待办、设置
+├── login.html         # 登录 / 注册页（必应壁纸主题）
+├── admin.html         # 管理后台：数据概览与用户列表
+├── api.php            # 单入口 API：账号、课程、日程、待办、设置、壁纸、后台
+├── wallpaper.php      # 每日壁纸抓取与莫奈取色（可配置为定时任务）
+├── schedule.json      # 默认课程表模板（注册新用户时复制）
+├── user.json          # 默认个人设置模板（诗句库等）
+├── users.json         # 账号列表，首次运行自动创建
+├── data/              # 每个用户独立的数据目录（自动生成并禁止直接访问）
+│   └── {userId}/
+│       ├── schedule.json   # 该用户的课程 / 日程 / 待办
+│       └── profile.json    # 该用户的显示名 / 配色 / 诗句 / 显示选项
+├── wallpaper.json     # 必应壁纸 URL 与配色方案（运行 wallpaper.php 后生成）
+├── .htaccess          # 拒绝 Apache 直接访问上述 JSON
 └── README.md
 ```
 
@@ -47,23 +57,27 @@ schedule/
 ### 环境要求
 
 - PHP **7.4+**，需要 **GD** 扩展（用于壁纸莫奈取色）
-- 目录对 PHP 进程可写（需要写入 `schedule.json`、`user.json`、`wallpaper.json`）
+- 目录对 PHP 进程可写（需要写入 `users.json`、`data/`、`wallpaper.json`）
 - 现代浏览器（Chrome / Edge / Safari / Firefox）
 
 ### 部署
 
 1. 将整个目录放到站点根目录
 2. 给 PHP 进程授予目录写权限
-3. Apache 会自动使用 `.htaccess` 拦截对 `schedule.json`、`user.json`、`wallpaper.json` 的直接访问
+3. Apache 会自动使用 `.htaccess` 拦截对 `schedule.json`、`user.json`、`users.json`、`wallpaper.json` 及 `data/` 目录的直接访问
 4. Nginx 需自行添加规则：
 
 ```nginx
-location ~ ^/(schedule|user|wallpaper)\.json$ {
+location ~ ^/(schedule|user|users|wallpaper)\.json$ {
+    deny all;
+}
+location ^~ /data/ {
     deny all;
 }
 ```
 
-5. 若需要使用必应每日壁纸，先手动运行一次 `php wallpaper.php` 生成 `wallpaper.json`，再在「外观」中开启对应开关
+5. 首次运行会自动创建 `users.json` 与默认管理员账号：**admin / admin123**，请登录后立即在「账户」中修改密码
+6. 若需要使用必应每日壁纸，先手动运行一次 `php wallpaper.php` 生成 `wallpaper.json`
 
 ---
 
@@ -93,14 +107,43 @@ location ~ ^/(schedule|user|wallpaper)\.json$ {
 ```
 
 - 只记录图片 URL 与配色，不在本地保存图片
-- 壁纸开关状态保存在 `user.json` 的 `wallpaper` 字段
+- 每个用户的壁纸开关状态保存在 `data/{userId}/profile.json` 的 `wallpaper` 字段；新账号默认开启
+- 登录页同样使用必应壁纸主题：左侧为表单卡片，右侧居中显示壁纸描述
 - 若只能通过 URL 触发，请在 `wallpaper.php` 顶部把 `RUN_TOKEN` 改成随机密钥，再访问 `wallpaper.php?token=密钥`；`RUN_TOKEN` 留空时仅允许命令行运行
 
 ---
 
 ## 📦 数据文件
 
-### `schedule.json`
+### 模板文件
+
+- `schedule.json`：默认课程表模板，注册新用户时只复制其中的 `courses` 部分，日程与待办从空开始
+- `user.json`：默认个人设置模板，提供配色、诗句库等；新用户的显示名会替换为注册用户名，并默认开启必应壁纸
+
+### `users.json`
+
+账号列表，首次运行自动创建。密码按需求使用加盐 MD5 存储（`md5('llcjbx' . password)`），不保存明文：
+
+```json
+{
+  "version": 1,
+  "users": [
+    {
+      "id": "a1b2c3d4e5f60718",
+      "username": "admin",
+      "usernameKey": "admin",
+      "passwordHash": "…",
+      "role": "admin",
+      "createdAt": "2026-12-06T00:00:00+00:00",
+      "lastLoginAt": "2026-12-06T00:00:00+00:00"
+    }
+  ]
+}
+```
+
+### 每用户数据目录 `data/{userId}/`
+
+**`schedule.json`**：该用户独立的课程、日程与待办。
 
 ```json
 {
@@ -122,14 +165,14 @@ location ~ ^/(schedule|user|wallpaper)\.json$ {
 { "subject": "晚自习", "teacher": "何杨", "note": "第一节晚自习" }
 ```
 
-### `user.json`
+**`profile.json`**：该用户的显示名、配色、诗句与显示选项。
 
 ```json
 {
   "name": "同学",
   "theme": "moss",
   "colorMode": "system",
-  "wallpaper": false,
+  "wallpaper": true,
   "showSeconds": false,
   "poem": { "date": "2026-12-01", "text": "空山新雨后，天气晚来秋。" },
   "poems": ["人生若只如初见，何事秋风悲画扇。"]
@@ -140,23 +183,29 @@ location ~ ^/(schedule|user|wallpaper)\.json$ {
 
 ## 🔌 API
 
-单入口，通过 `?action=` 区分，返回统一结构 `{ "ok": true, "data": … }`。
+单入口，通过 `?action=` 区分，返回统一结构 `{ "ok": true, "data": … }`。除 `session`、`register`、`login`、`logout`、`getWallpaper` 外，其余接口都需要登录。
 
 | Action | 方法 | 说明 |
 | --- | --- | --- |
-| `getSchedule` | GET | 读取课程、日程与待办 |
+| `session` | GET | 读取当前登录用户，未登录返回 `null` |
+| `register` | POST | 注册并登录 `{ username, password }` |
+| `login` | POST | 登录 `{ username, password }` |
+| `logout` | POST | 退出登录 |
+| `changePassword` | POST | 修改密码 `{ current, password }` |
+| `getSchedule` | GET | 读取当前用户的课程、日程与待办 |
 | `importCsv` | POST | 上传 CSV（字段名 `file`），覆盖课程部分 |
-| `saveSchedule` | POST | 整体覆盖数据（JSON） |
+| `saveSchedule` | POST | 整体覆盖当前用户数据（JSON） |
 | `addEvent` | POST | 新增日程 `{ date, title, time? }` |
 | `deleteEvent` | POST | 删除日程 `{ id }` |
 | `addTodo` | POST | 新增待办 `{ text }` |
 | `toggleTodo` | POST | 勾选 / 取消 `{ id, done }` |
 | `deleteTodo` | POST | 删除待办 `{ id }` |
-| `getProfile` | GET | 读取用户信息 |
+| `getProfile` | GET | 读取当前用户信息 |
 | `saveProfile` | POST | 增量更新 `{ name?, theme?, colorMode?, wallpaper?, showSeconds?, poems?, poem? }` |
-| `getWallpaper` | GET | 读取壁纸 URL 与配色（未生成时返回 `null`） |
+| `getWallpaper` | GET | 读取壁纸 URL 与配色（公开，未生成时返回 `null`） |
+| `adminOverview` | GET | 管理后台数据概览与用户列表（仅管理员） |
 
-配置项：`PROFILE_THEMES` 控制可选配色，`PROFILE_COLOR_MODES` 控制明暗模式，`MAX_CSV_BYTES` 限制上传大小（1 MB）。
+配置项：`PROFILE_THEMES` 控制可选配色，`PROFILE_COLOR_MODES` 控制明暗模式，`MAX_CSV_BYTES` 限制上传大小（1 MB），`PASSWORD_SALT` 为固定密码盐。
 
 ---
 
@@ -182,14 +231,29 @@ location ~ ^/(schedule|user|wallpaper)\.json$ {
 
 | 板块 | 内容 |
 | --- | --- |
-| 👤 用户 | 修改用户名，保存后问候语立即更新 |
+| 👤 用户 | 修改显示名，保存后问候语立即更新 |
+| 🔐 账户 | 查看当前账号与角色、修改密码、退出登录；管理员可进入后台 |
 | 🎨 主题 | 明暗模式（始终浅色 / 始终深色 / 跟随系统）+ 6 套配色 |
 | 🖼️ 背景 | 开启必应每日壁纸（毛玻璃卡片 + 壁纸取色） |
 | ⏱️ 时间显示 | 开启显示秒钟，主进度条上方时间精确到秒 |
 | 📝 随机诗句 | 编辑诗句库，每行一句；当前诗句被删除时自动重选 |
 | 📊 课程数据 | 导入 CSV，查看当前时段与天数 |
 
-用户名、配色、明暗模式、壁纸与显示选项、诗句均保存在 `user.json`，其中配色与明暗模式同时缓存到 `localStorage` 以避免首屏闪色。
+显示名、配色、明暗模式、壁纸与显示选项、诗句均保存在当前用户的 `data/{userId}/profile.json`，其中配色与明暗模式同时缓存到 `localStorage` 以避免首屏闪色。
+
+---
+
+## 🛠️ 管理后台
+
+管理员登录后可访问 `admin.html`（或从设置「账户」中的「进入管理后台」进入），页面提供：
+
+- 数据概览：注册用户、管理员、壁纸用户、课程时段、日程、待办、数据体积、最近登录
+- 今日壁纸：日期、标题、描述与更新时间
+- 用户列表：角色、显示名、主题、壁纸开关、课程 / 日程 / 待办数量、数据体积、注册与最近登录时间
+
+默认管理员账号为 **admin / admin123**，首次运行自动创建；请登录后尽快修改密码。
+
+> 密码按需求使用加盐 MD5（盐为 `llcjbx`）存储。该算法强度有限，建议使用较长且不重复的密码。
 
 ---
 

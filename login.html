@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#20242A">
+<title>登录 · 课程表</title>
+<style>
+  :root {
+    --primary: #2A6255;
+    --primary-hover: #234F45;
+    --on-primary: #FFFFFF;
+    --ink: #1E1C17;
+    --ink-2: #57544C;
+    --ink-3: #756F66;
+    --line: rgba(30, 28, 23, 0.14);
+    --danger: #A4453B;
+    --card: rgba(255, 253, 250, 0.70);
+    --card-strong: rgba(255, 253, 250, 0.86);
+    --scrim: rgba(10, 14, 18, 0.46);
+    --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--ink);
+    background: #20242A;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 固定的必应壁纸层，不随页面滚动 */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: #20242A;
+    background-image: linear-gradient(var(--scrim), var(--scrim)), var(--wallpaper-image, none);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
+  h1, h2, p { margin: 0; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: none; background: none; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  .shell {
+    min-height: 100vh;
+    min-height: 100dvh;
+    width: 100%;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 24px;
+    display: grid;
+    grid-template-columns: 1fr;
+    align-items: center;
+    justify-items: center;
+    gap: 32px;
+  }
+
+  /* 表单卡片：大屏时位于左侧 */
+  .card {
+    width: 100%;
+    max-width: 430px;
+    padding: 32px;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    border-radius: 28px;
+    background: var(--card);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+    backdrop-filter: blur(24px) saturate(1.4);
+  }
+
+  .brand { display: flex; flex-direction: column; gap: 6px; }
+  .brand h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+  .brand p { font-size: 13px; color: var(--ink-2); }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin-top: 26px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(30, 28, 23, 0.06);
+  }
+  .tab {
+    height: 38px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    color: var(--ink-2);
+    transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+                color 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .tab.is-active { background: var(--card-strong); color: var(--ink); font-weight: 500; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+
+  form { margin-top: 22px; }
+  .field { margin-top: 14px; }
+  .field label { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--ink-3); }
+  .field input {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.55);
+    font-size: 14px;
+    outline: none;
+    transition: border-color 180ms cubic-bezier(0.2, 0, 0, 1),
+                background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .field input:focus { border-color: var(--primary); background: rgba(255, 255, 255, 0.82); }
+
+  .error {
+    min-height: 20px;
+    margin-top: 12px;
+    font-size: 12.5px;
+    color: var(--danger);
+  }
+
+  .submit {
+    width: 100%;
+    height: 46px;
+    margin-top: 8px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: 14.5px;
+    font-weight: 500;
+    transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1), transform 120ms ease;
+  }
+  .submit:hover { background: var(--primary-hover); }
+  .submit:active { transform: scale(0.985); }
+  .submit:disabled { opacity: 0.65; cursor: default; transform: none; }
+
+  .hint { margin-top: 18px; font-size: 11.5px; color: var(--ink-3); text-align: center; }
+
+  /* 右侧壁纸描述：大屏时居中 */
+  .caption {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0 48px;
+    color: #FFFFFF;
+    text-align: center;
+    text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55);
+  }
+  .caption-inner { max-width: 560px; }
+  .caption-kicker {
+    margin-bottom: 12px;
+    font-size: 12px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    opacity: 0.82;
+  }
+  .caption-text { font-size: 19px; line-height: 1.8; font-weight: 500; }
+  .caption-date { margin-top: 16px; font-size: 12.5px; opacity: 0.78; }
+
+  @media (min-width: 960px) {
+    .shell {
+      grid-template-columns: minmax(400px, 460px) minmax(0, 1fr);
+      align-items: center;
+      padding: 56px 64px;
+      gap: 64px;
+    }
+    .card { justify-self: start; }
+    .caption { display: flex; }
+  }
+
+  @media (max-width: 480px) {
+    .card { padding: 26px 22px; border-radius: 24px; }
+    .brand h1 { font-size: 23px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <main class="card">
+    <div class="brand">
+      <h1>课程表</h1>
+      <p>登录后同步你的课程、日程与待办</p>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="登录或注册">
+      <button class="tab is-active" type="button" data-tab="login" role="tab" aria-selected="true">登录</button>
+      <button class="tab" type="button" data-tab="register" role="tab" aria-selected="false">注册</button>
+    </div>
+
+    <form id="loginForm" autocomplete="on">
+      <div class="field">
+        <label for="loginUsername">用户名</label>
+        <input id="loginUsername" name="username" type="text" autocomplete="username"
+               maxlength="20" required placeholder="请输入用户名">
+      </div>
+      <div class="field">
+        <label for="loginPassword">密码</label>
+        <input id="loginPassword" name="password" type="password" autocomplete="current-password"
+               maxlength="64" required placeholder="请输入密码">
+      </div>
+      <p class="error" id="loginError" role="alert"></p>
+      <button class="submit" id="loginSubmit" type="submit">登录</button>
+    </form>
+
+    <form id="registerForm" autocomplete="on" hidden>
+      <div class="field">
+        <label for="registerUsername">用户名</label>
+        <input id="registerUsername" name="username" type="text" autocomplete="username"
+               maxlength="20" required placeholder="2-20 位中文、字母、数字或下划线">
+      </div>
+      <div class="field">
+        <label for="registerPassword">密码</label>
+        <input id="registerPassword" name="password" type="password" autocomplete="new-password"
+               maxlength="64" required placeholder="至少 6 位">
+      </div>
+      <div class="field">
+        <label for="registerConfirm">确认密码</label>
+        <input id="registerConfirm" name="confirm" type="password" autocomplete="new-password"
+               maxlength="64" required placeholder="请再次输入密码">
+      </div>
+      <p class="error" id="registerError" role="alert"></p>
+      <button class="submit" id="registerSubmit" type="submit">注册并登录</button>
+    </form>
+
+    <p class="hint">新账号将以当前课程表作为默认课程安排</p>
+  </main>
+
+  <aside class="caption" id="caption" aria-live="polite">
+    <div class="caption-inner">
+      <p class="caption-kicker">Bing Daily Wallpaper</p>
+      <p class="caption-text" id="captionText"></p>
+      <p class="caption-date" id="captionDate"></p>
+    </div>
+  </aside>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  var loginForm = document.getElementById('loginForm');
+  var registerForm = document.getElementById('registerForm');
+  var loginError = document.getElementById('loginError');
+  var registerError = document.getElementById('registerError');
+  var loginSubmit = document.getElementById('loginSubmit');
+  var registerSubmit = document.getElementById('registerSubmit');
+  var caption = document.getElementById('caption');
+  var captionText = document.getElementById('captionText');
+  var captionDate = document.getElementById('captionDate');
+
+  /** 统一请求 */
+  function apiRequest(action, options) {
+    var opts = options || {};
+    var url = new URL('api.php', window.location.href);
+    url.searchParams.set('action', action);
+    var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: {} };
+    if (opts.body != null) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(opts.body);
+    }
+    return fetch(url.toString(), init).then(function (response) {
+      return response.json().catch(function () {
+        throw new Error('服务器返回了非 JSON 响应（HTTP ' + response.status + '）');
+      }).then(function (payload) {
+        if (!payload || payload.ok !== true) {
+          throw new Error((payload && payload.error) || '请求失败');
+        }
+        return payload.data;
+      });
+    });
+  }
+
+  /** 设置壁纸背景与莫奈主色 */
+  function applyWallpaper(data) {
+    if (!data || !data.url) return;
+    var escaped = String(data.url).replace(/"/g, '%22').replace(/\\/g, '%5C');
+    root.style.setProperty('--wallpaper-image', 'url("' + escaped + '")');
+
+    var colors = data.colors && data.colors.light;
+    if (colors) {
+      if (colors.primary) root.style.setProperty('--primary', colors.primary);
+      if (colors.primaryHover) root.style.setProperty('--primary-hover', colors.primaryHover);
+      if (colors.onPrimary) root.style.setProperty('--on-primary', colors.onPrimary);
+    }
+
+    var text = data.copyright || data.title || '';
+    var parts = [];
+    if (data.date) parts.push(data.date);
+    if (data.title) parts.push(data.title);
+
+    captionText.textContent = text;
+    captionDate.textContent = parts.join(' · ');
+    caption.hidden = text === '' && parts.length === 0;
+  }
+
+  /** 切换登录 / 注册 */
+  function switchTab(name) {
+    tabs.forEach(function (tab) {
+      var active = tab.dataset.tab === name;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+    loginForm.hidden = name !== 'login';
+    registerForm.hidden = name !== 'register';
+    (name === 'login' ? loginError : registerError).textContent = '';
+  }
+
+  function setBusy(button, busy, label) {
+    button.disabled = busy;
+    if (busy) {
+      button.dataset.idle = button.textContent;
+      button.textContent = label;
+    } else if (button.dataset.idle) {
+      button.textContent = button.dataset.idle;
+      delete button.dataset.idle;
+    }
+  }
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () { switchTab(tab.dataset.tab); });
+  });
+
+  loginForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    loginError.textContent = '';
+    var username = document.getElementById('loginUsername').value.trim();
+    var password = document.getElementById('loginPassword').value;
+
+    setBusy(loginSubmit, true, '登录中…');
+    apiRequest('login', { method: 'POST', body: { username: username, password: password } })
+      .then(function () { window.location.href = 'index.html'; })
+      .catch(function (error) {
+        loginError.textContent = error.message;
+        setBusy(loginSubmit, false);
+      });
+  });
+
+  registerForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    registerError.textContent = '';
+    var username = document.getElementById('registerUsername').value.trim();
+    var password = document.getElementById('registerPassword').value;
+    var confirm = document.getElementById('registerConfirm').value;
+
+    if (password !== confirm) {
+      registerError.textContent = '两次输入的密码不一致';
+      return;
+    }
+
+    setBusy(registerSubmit, true, '注册中…');
+    apiRequest('register', { method: 'POST', body: { username: username, password: password } })
+      .then(function () { window.location.href = 'index.html'; })
+      .catch(function (error) {
+        registerError.textContent = error.message;
+        setBusy(registerSubmit, false);
+      });
+  });
+
+  // 已登录则直接进入应用；同时加载必应壁纸
+  apiRequest('session').then(function (user) {
+    if (user) {
+      window.location.replace('index.html');
+      return;
+    }
+    return apiRequest('getWallpaper').then(applyWallpaper).catch(function () {});
+  }).catch(function () {
+    // 会话接口不可用时仍展示登录界面
+    apiRequest('getWallpaper').then(applyWallpaper).catch(function () {});
+  });
+})();
+</script>
+</body>
+</html>

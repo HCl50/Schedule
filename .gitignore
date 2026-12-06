@@ -1,0 +1,6 @@
+# 运行时生成的数据与访问保护文件
+/users.json
+/data/
+/wallpaper.json
+/.htaccess
+*.tmp
