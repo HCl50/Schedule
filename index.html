@@ -1329,35 +1329,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   gap: 12px;
 }
 
-.day-panel-head-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
 .day-panel-head h3 {
   font-size: 15px;
   font-weight: 500;
-}
-
-/* 查看非今天日期时出现的快捷返回按钮 */
-.back-today {
-  flex: none;
-  height: 26px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--tint);
-  color: var(--ink-2);
-  font-size: 12px;
-  transition: color var(--dur) var(--ease),
-              border-color var(--dur) var(--ease),
-              background-color var(--dur) var(--ease);
-}
-.back-today:hover {
-  color: var(--primary);
-  border-color: var(--primary);
 }
 
 .event-list {
@@ -1496,26 +1470,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   align-items: flex-end;
   justify-content: center;
   padding: 0;
-  pointer-events: none;
-}
-
-/* 遮罩单独用伪元素淡入：父级不做 opacity 动画，避免子元素的毛玻璃被分两步合成而闪烁 */
-.sheet-backdrop::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
   background: rgba(30, 28, 23, 0.32);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 220ms var(--ease-emphasized);
 }
-.sheet-backdrop.is-open { pointer-events: auto; }
-.sheet-backdrop.is-open::before { opacity: 1; }
+.sheet-backdrop.is-open { opacity: 1; pointer-events: auto; }
 
 .sheet {
-  position: relative;
-  z-index: 1;
   width: 100%;
   max-width: 460px;
   padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px));
@@ -2066,8 +2028,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 }
 
 .confirm {
-  position: relative;
-  z-index: 1;
   width: 100%;
   max-width: 380px;
   padding: 24px;
@@ -2119,8 +2079,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 .time-trigger.has-value { color: var(--ink); }
 
 .time-picker {
-  position: relative;
-  z-index: 1;
   width: 100%;
   max-width: 420px;
   padding: 20px 20px calc(20px + env(safe-area-inset-bottom, 0px));
@@ -2298,17 +2256,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   border-color: var(--glass-line);
   -webkit-backdrop-filter: blur(24px) saturate(1.6);
   backdrop-filter: blur(24px) saturate(1.6);
-}
-
-/* 弹窗毛玻璃提前提升为独立合成层，避免打开瞬间先透明后模糊的分步渲染 */
-[data-wallpaper="on"] .sheet,
-[data-wallpaper="on"] .confirm,
-[data-wallpaper="on"] .time-picker {
-  will-change: transform, backdrop-filter;
-}
-[data-wallpaper="on"] .settings-page,
-[data-wallpaper="on"] .favorites-page {
-  will-change: opacity, transform;
 }
 
 [data-wallpaper="on"] .panel {
@@ -2650,10 +2597,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 
       <div class="day-panel">
         <div class="day-panel-head">
-          <div class="day-panel-head-main">
-            <h3 id="dayPanelTitle">—</h3>
-            <button class="back-today" type="button" id="backToToday" hidden>回到今天</button>
-          </div>
+          <h3 id="dayPanelTitle">—</h3>
           <span class="section-meta" id="dayEventCount">暂无日程</span>
         </div>
         <ul class="event-list" id="eventList"></ul>
@@ -2928,13 +2872,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           <div class="settings-card">
             <div class="settings-card-head">
               <div class="settings-card-title">当前版本</div>
-              <div class="settings-card-desc">V1.0.6</div>
+              <div class="settings-card-desc">V1.0.5</div>
             </div>
             <p class="settings-hint">更新日志：</p>
-            <p class="settings-hint">V1.0.6</p>
-            <p class="settings-hint">优化毛玻璃渲染，修复弹窗打开时背景模糊分两步出现导致的闪烁</p>
-            <p class="settings-hint">查看其他日期时显示「回到今天」按钮，可一键返回当天</p>
-            <p class="settings-hint">登录状态有效期延长至 30 天，关闭浏览器后无需重复登录</p>
             <p class="settings-hint">V1.0.5</p>
             <p class="settings-hint">抽签按钮抖动幅度减小，并移除按钮与结果周围的虚线圆环</p>
             <p class="settings-hint">签文结果使用固定配色：鸿运 / 大吉 / 吉 / 小吉为红色，顺 / 平为淡蓝色</p>
@@ -3178,7 +3118,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     calGrid: document.getElementById('calGrid'),
     dayPanelTitle: document.getElementById('dayPanelTitle'),
     dayEventCount: document.getElementById('dayEventCount'),
-    backToToday: document.getElementById('backToToday'),
     eventList: document.getElementById('eventList'),
     eventForm: document.getElementById('eventForm'),
     eventTitle: document.getElementById('eventTitle'),
@@ -4112,8 +4051,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     const date = parseDateKey(state.selectedDate);
     el.dayPanelTitle.textContent =
       (date.getMonth() + 1) + '月' + date.getDate() + '日 ' + WEEKDAY_SHORT[date.getDay()];
-    // 查看的不是今天时才提供「回到今天」
-    el.backToToday.hidden = state.selectedDate === toDateKey(new Date());
 
     const events = state.schedule.events
       .filter(function (event) { return event.date === state.selectedDate; })
@@ -4277,19 +4214,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     tick();
   }
 
-  /**
-   * 显示毛玻璃浮层：先让浮层完整渲染一帧，再启动过渡。
-   * 这样可以避免 backdrop-filter 在打开瞬间被分成“先透明、后模糊”两步渲染而闪烁。
-   */
-  function showLayer(backdrop) {
-    backdrop.hidden = false;
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        if (!backdrop.hidden) backdrop.classList.add('is-open');
-      });
-    });
-  }
-
   /** 打开课程详情抽屉 */
   function openCourseSheet(day, rowIndex) {
     const row = state.schedule.courses.rows[rowIndex];
@@ -4300,7 +4224,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     el.sheetTitle.textContent = subject || '未安排课程';
     el.sheetNote.textContent = readCellDetail(row, day) || '暂无备注';
 
-    showLayer(el.sheetBackdrop);
+    el.sheetBackdrop.hidden = false;
+    // 下一帧再加类，才能触发过渡
+    requestAnimationFrame(function () {
+      el.sheetBackdrop.classList.add('is-open');
+    });
     el.sheetClose.focus();
   }
 
@@ -4705,7 +4633,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   /** 收藏的壁纸页 */
   function openFavoritesPage() {
     renderFavoritesPage();
-    showLayer(el.favoritesPage);
+    el.favoritesPage.hidden = false;
+    requestAnimationFrame(function () {
+      el.favoritesPage.classList.add('is-open');
+    });
     el.favoritesBack.focus();
   }
 
@@ -4872,7 +4803,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   function openSettings() {
     syncSettingsForm();
     showSettingsPanel('user', false);
-    showLayer(el.settingsPage);
+    el.settingsPage.hidden = false;
+    requestAnimationFrame(function () {
+      el.settingsPage.classList.add('is-open');
+    });
     el.settingsBack.focus();
     document.body.classList.add('is-locked');
   }
@@ -5465,7 +5399,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       el.confirmTitle.textContent = title;
       el.confirmText.textContent = message;
       el.confirmOk.textContent = okText || '删除';
-      showLayer(el.confirmBackdrop);
+      el.confirmBackdrop.hidden = false;
+      requestAnimationFrame(function () {
+        el.confirmBackdrop.classList.add('is-open');
+      });
       el.confirmCancel.focus();
     });
   }
@@ -5501,7 +5438,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     }
 
     renderTimePicker();
-    showLayer(el.timeBackdrop);
+    el.timeBackdrop.hidden = false;
+    requestAnimationFrame(function () {
+      el.timeBackdrop.classList.add('is-open');
+    });
     el.timeClose.focus();
   }
 
@@ -5882,15 +5822,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
         state.viewYear = date.getFullYear();
         state.viewMonth = date.getMonth();
       }
-      renderCalendar();
-      renderDayPanel();
-    });
-
-    el.backToToday.addEventListener('click', function () {
-      const today = new Date();
-      state.selectedDate = toDateKey(today);
-      state.viewYear = today.getFullYear();
-      state.viewMonth = today.getMonth();
       renderCalendar();
       renderDayPanel();
     });
