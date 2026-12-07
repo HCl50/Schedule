@@ -420,6 +420,21 @@ html.enter-from-login .page {
   animation: page-enter 780ms var(--ease-emphasized) both;
 }
 
+/* 退出登录时整页淡出 */
+@keyframes app-leave-curtain {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+body.is-leaving::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--paper);
+  animation: app-leave-curtain 240ms var(--ease-exit) both;
+  pointer-events: none;
+}
+
 /* =============================================================
    顶栏
    ============================================================= */
@@ -1552,8 +1567,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   opacity: 0;
   transform: translateX(28px);
   transition: opacity 240ms var(--ease-emphasized), transform 320ms var(--ease-emphasized);
+  pointer-events: none;
 }
-.settings-page.is-open { opacity: 1; transform: none; }
+.settings-page.is-open { opacity: 1; transform: none; pointer-events: auto; }
 
 .settings-bar {
   display: flex;
@@ -1714,7 +1730,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   background: var(--paper);
   opacity: 0;
   transform: translateX(28px);
-  transition: opacity var(--dur) var(--ease-standard), transform var(--dur) var(--ease-standard);
+  transition: opacity 240ms var(--ease-emphasized), transform 320ms var(--ease-emphasized);
   pointer-events: none;
 }
 .favorites-page.is-open { opacity: 1; transform: none; pointer-events: auto; }
@@ -1784,6 +1800,18 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   border: none;
   background: transparent;
 }
+
+/* 设置板块切入切出 */
+@keyframes settings-panel-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes settings-panel-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-6px); }
+}
+.settings-group.is-entering { animation: settings-panel-in 260ms var(--ease-emphasized) both; }
+.settings-group.is-leaving { animation: settings-panel-out 150ms var(--ease-exit) both; }
 
 .settings-hint {
   margin-top: 4px;
@@ -4774,7 +4802,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   /** 打开设置页，并把当前用户信息同步到表单 */
   function openSettings() {
     syncSettingsForm();
-    showSettingsPanel('user');
+    showSettingsPanel('user', false);
     el.settingsPage.hidden = false;
     requestAnimationFrame(function () {
       el.settingsPage.classList.add('is-open');
@@ -5032,17 +5060,60 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     renderFeatureSwitches();
   }
 
-  /** 切换设置页板块 */
-  function showSettingsPanel(panel) {
+  /** 切换设置页板块（带切入切出动画；animate 为 false 时直接切换） */
+  let settingsPanelToken = 0;
+
+  function showSettingsPanel(panel, animate) {
     el.settingsTabs.forEach(function (tab) {
       const active = tab.dataset.panel === panel;
       tab.classList.toggle('is-active', active);
       tab.setAttribute('aria-pressed', String(active));
     });
-    el.settingsPanels.forEach(function (view) {
-      view.hidden = view.dataset.panelView !== panel;
+
+    const next = el.settingsPanels.find(function (view) {
+      return view.dataset.panelView === panel;
     });
+    if (!next) return;
+
     if (panel === 'account') loadPasskeys();
+
+    if (animate === false) {
+      settingsPanelToken += 1;
+      el.settingsPanels.forEach(function (view) {
+        view.classList.remove('is-leaving', 'is-entering');
+        view.hidden = view !== next;
+      });
+      return;
+    }
+
+    const current = el.settingsPanels.find(function (view) { return !view.hidden; });
+    if (current === next) return;
+
+    const token = ++settingsPanelToken;
+    el.settingsPanels.forEach(function (view) {
+      view.classList.remove('is-leaving', 'is-entering');
+    });
+
+    if (!current) {
+      revealSettingsPanel(next, token);
+      return;
+    }
+
+    current.classList.add('is-leaving');
+    window.setTimeout(function () {
+      if (token !== settingsPanelToken) return;
+      current.hidden = true;
+      current.classList.remove('is-leaving');
+      revealSettingsPanel(next, token);
+    }, 150);
+  }
+
+  function revealSettingsPanel(view, token) {
+    view.hidden = false;
+    view.classList.add('is-entering');
+    window.setTimeout(function () {
+      if (token === settingsPanelToken) view.classList.remove('is-entering');
+    }, 280);
   }
 
   /** 保存用户名 */
@@ -5124,7 +5195,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     } catch (error) {
       /* 会话已失效时直接跳转 */
     }
-    window.location.href = 'login.html';
+    document.body.classList.add('is-leaving');
+    window.setTimeout(function () {
+      window.location.href = 'login.html';
+    }, 240);
   }
 
   /** Base64URL → ArrayBuffer */
