@@ -66,6 +66,8 @@ const WEBAUTHN_CHALLENGE_TTL = 300;
 const WEBAUTHN_TIMEOUT = 60000;
 /** 每个账号最多保存的通行密钥数量 */
 const WEBAUTHN_MAX_PASSKEYS = 1;
+/** 登录态有效期（秒）：Cookie 与服务端 Session 数据保持一致 */
+const SESSION_LIFETIME = 60 * 60 * 24 * 30;
 /** 默认星期列 */
 const DEFAULT_DAYS = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 /** 允许的配色方案，需与前端 SCHEMES 的 id 一致 */
@@ -108,15 +110,50 @@ final class ApiError extends Exception
 }
 
 if (session_status() === PHP_SESSION_NONE) {
-    session_name('schedule_sid');
-    session_set_cookie_params([
-        'lifetime' => 0,
+    // 登录态持久化：Session 数据存放在 data/sessions，并统一 30 天有效期，
+    // 避免默认的“关闭浏览器即失效”以及系统默认 24 分钟 GC 清理导致的掉登录。
+    $sessionDir = DATA_DIR . '/sessions';
+    if (!is_dir($sessionDir)) {
+        @mkdir($sessionDir, 0755, true);
+    }
+    if (is_dir($sessionDir) && is_writable($sessionDir)) {
+        $sessionHtaccess = $sessionDir . '/.htaccess';
+        if (!is_file($sessionHtaccess)) {
+            @file_put_contents(
+                $sessionHtaccess,
+                "<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n"
+                . "<IfModule !mod_authz_core.c>\n  Order allow,deny\n  Deny from all\n</IfModule>\n",
+                LOCK_EX
+            );
+        }
+        session_save_path($sessionDir);
+    }
+    // 独立的会话目录需自行回收过期文件，与 Cookie 生命周期保持一致
+    ini_set('session.gc_maxlifetime', (string) SESSION_LIFETIME);
+    ini_set('session.gc_probability', '1');
+    ini_set('session.gc_divisor', '100');
+
+    $cookieParams = [
+        'lifetime' => SESSION_LIFETIME,
         'path' => '/',
         'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
         'httponly' => true,
         'samesite' => 'Lax',
-    ]);
+    ];
+    session_name('schedule_sid');
+    session_set_cookie_params($cookieParams);
     session_start();
+
+    // 已登录用户每次访问时滑动续期，保持长期有效
+    if (!empty($_SESSION['uid'])) {
+        setcookie(session_name(), session_id(), [
+            'expires' => time() + SESSION_LIFETIME,
+            'path' => '/',
+            'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
 }
 
 header('Content-Type: application/json; charset=utf-8');
