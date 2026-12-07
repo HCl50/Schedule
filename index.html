@@ -374,35 +374,6 @@ input {
   color: inherit;
 }
 
-/* 输入框字号固定为 16px 以规避 iOS Safari 聚焦时自动放大，再用 scale 视觉还原原字号 */
-.input-scale {
-  display: flex;
-  align-items: center;
-  flex: 1 1 140px;
-  min-width: 0;
-  height: 40px;
-}
-.input-scale > input {
-  width: calc(100% / 0.84375);
-  height: calc(40px / 0.84375);
-  min-width: 0;
-  padding: 0 calc(14px / 0.84375);
-  border: 1px solid var(--line);
-  border-radius: calc(var(--radius-control) / 0.84375);
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 16px;
-  transform: scale(0.84375);
-  transform-origin: left center;
-  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
-}
-.input-scale > input::placeholder { color: var(--ink-3); }
-.input-scale > input:focus {
-  outline: none;
-  border-color: var(--primary);
-  background: var(--card);
-}
-
 svg { display: block; }
 
 :where(button, input, [tabindex]):focus-visible {
@@ -518,6 +489,8 @@ body.is-leaving::after {
   color: var(--ink-3);
   line-height: 1.7;
   max-width: 640px;
+  /* 诗句含标点，视觉重心略偏左；轻微右移使其视觉居中（图片描述不受影响） */
+  transform: translateX(0.3em);
 }
 .poem:empty { display: none; }
 
@@ -1380,9 +1353,35 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   gap: 12px;
 }
 
+.day-panel-head-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
 .day-panel-head h3 {
   font-size: 15px;
   font-weight: 500;
+}
+
+/* 查看非今天日期时出现的快捷返回按钮 */
+.back-today {
+  flex: none;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+  color: var(--ink-2);
+  font-size: 12px;
+  transition: color var(--dur) var(--ease),
+              border-color var(--dur) var(--ease),
+              background-color var(--dur) var(--ease);
+}
+.back-today:hover {
+  color: var(--primary);
+  border-color: var(--primary);
 }
 
 .event-list {
@@ -1434,6 +1433,20 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   margin-top: 14px;
   flex-wrap: wrap;
 }
+
+.add-form input[type="text"] {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font-size: 16px;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.add-form input[type="text"]::placeholder { color: var(--ink-3); }
+.add-form input[type="text"]:focus { outline: none; border-color: var(--primary); background: var(--card); }
 
 /* 提醒事项 */
 .todo-list {
@@ -1895,6 +1908,25 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   margin-top: 8px;
 }
 
+.settings-row input[type="text"],
+.settings-row input[type="password"] {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font-size: 16px;
+  transition: border-color var(--dur) var(--ease-standard),
+              background-color var(--dur) var(--ease-standard);
+}
+.settings-row input[type="text"]:focus,
+.settings-row input[type="password"]:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: var(--card);
+}
 .settings-row .btn { flex: none; }
 
 .settings-group textarea {
@@ -2549,9 +2581,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
         </div>
       </div>
       <form class="add-form" id="todoForm">
-        <div class="input-scale">
-          <input type="text" id="todoInput" placeholder="添加待办" maxlength="80" aria-label="待办内容">
-        </div>
+        <input type="text" id="todoInput" placeholder="添加待办" maxlength="80" aria-label="待办内容">
         <button class="btn btn-primary btn-compact" type="submit">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2617,14 +2647,15 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
 
       <div class="day-panel">
         <div class="day-panel-head">
-          <h3 id="dayPanelTitle">—</h3>
+          <div class="day-panel-head-main">
+            <h3 id="dayPanelTitle">—</h3>
+            <button class="back-today" type="button" id="backToToday" hidden>回到今天</button>
+          </div>
           <span class="section-meta" id="dayEventCount">暂无日程</span>
         </div>
         <ul class="event-list" id="eventList"></ul>
         <form class="add-form" id="eventForm">
-          <div class="input-scale">
-            <input type="text" id="eventTitle" placeholder="添加日程" maxlength="60" aria-label="日程内容">
-          </div>
+          <input type="text" id="eventTitle" placeholder="添加日程" maxlength="60" aria-label="日程内容">
           <button class="time-trigger" type="button" id="eventTimeBtn"
                   aria-haspopup="dialog" aria-label="选择日程时间">选择时间</button>
           <button class="btn btn-primary btn-compact" type="submit">
@@ -2717,9 +2748,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
               <div class="settings-card-desc">最多 20 个字符，仅影响界面显示，不改变登录用户名。</div>
             </div>
             <div class="settings-row">
-              <div class="input-scale">
-                <input type="text" id="userNameInput" maxlength="20" placeholder="同学" autocomplete="off">
-              </div>
+              <input type="text" id="userNameInput" maxlength="20" placeholder="同学" autocomplete="off">
               <button class="btn btn-primary btn-compact" type="button" id="saveNameBtn">保存</button>
             </div>
           </div>
@@ -2753,25 +2782,19 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
             <div class="settings-field">
               <label class="field-label" for="currentPasswordInput">当前密码</label>
               <div class="settings-row">
-                <div class="input-scale">
-                  <input type="password" id="currentPasswordInput" maxlength="64" placeholder="输入当前密码" autocomplete="current-password">
-                </div>
+                <input type="password" id="currentPasswordInput" maxlength="64" placeholder="输入当前密码" autocomplete="current-password">
               </div>
             </div>
             <div class="settings-field">
               <label class="field-label" for="newPasswordInput">新密码</label>
               <div class="settings-row">
-                <div class="input-scale">
-                  <input type="password" id="newPasswordInput" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
-                </div>
+                <input type="password" id="newPasswordInput" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
               </div>
             </div>
             <div class="settings-field">
               <label class="field-label" for="confirmPasswordInput">确认新密码</label>
               <div class="settings-row">
-                <div class="input-scale">
-                  <input type="password" id="confirmPasswordInput" maxlength="64" placeholder="再次输入新密码" autocomplete="new-password">
-                </div>
+                <input type="password" id="confirmPasswordInput" maxlength="64" placeholder="再次输入新密码" autocomplete="new-password">
               </div>
             </div>
             <button class="btn btn-primary settings-import" type="button" id="savePasswordBtn">修改密码</button>
@@ -3148,6 +3171,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     calGrid: document.getElementById('calGrid'),
     dayPanelTitle: document.getElementById('dayPanelTitle'),
     dayEventCount: document.getElementById('dayEventCount'),
+    backToToday: document.getElementById('backToToday'),
     eventList: document.getElementById('eventList'),
     eventForm: document.getElementById('eventForm'),
     eventTitle: document.getElementById('eventTitle'),
@@ -4081,6 +4105,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     const date = parseDateKey(state.selectedDate);
     el.dayPanelTitle.textContent =
       (date.getMonth() + 1) + '月' + date.getDate() + '日 ' + WEEKDAY_SHORT[date.getDay()];
+    // 查看的不是今天时才提供「回到今天」
+    el.backToToday.hidden = state.selectedDate === toDateKey(new Date());
 
     const events = state.schedule.events
       .filter(function (event) { return event.date === state.selectedDate; })
@@ -5856,7 +5882,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       renderDayPanel();
     });
 
-    // 日程
+    el.backToToday.addEventListener('click', function () {
+      const today = new Date();
+      state.selectedDate = toDateKey(today);
+      state.viewYear = today.getFullYear();
+      state.viewMonth = today.getMonth();
+      renderCalendar();
+      renderDayPanel();
+    });
     el.eventForm.addEventListener('submit', handleAddEvent);
     el.eventList.addEventListener('click', function (event) {
       const button = event.target.closest('[data-delete-event]');

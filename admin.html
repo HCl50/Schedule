@@ -192,27 +192,19 @@
     word-break: break-word;
   }
 
-  /* 输入框字号固定为 16px 以规避 iOS Safari 聚焦放大，再用 scale 视觉还原 */
-  .poem-editor-wrap {
-    margin-top: 16px;
-    margin-bottom: -42.8px; /* 抵消缩放后多出的布局高度 */
-    overflow: hidden; /* 裁掉缩放前超出容器的布局宽度，避免页面横向滚动 */
-  }
   .poem-editor {
-    width: calc(100% / 0.84375);
-    min-height: calc(180px / 0.84375);
-    margin: 0;
-    padding: calc(12px / 0.84375) calc(14px / 0.84375);
-    border: calc(1px / 0.84375) solid var(--line);
-    border-radius: calc(var(--radius-md) / 0.84375);
+    width: 100%;
+    min-height: 180px;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
     background: var(--tint);
     color: var(--ink);
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 1.9;
     resize: vertical;
-    transform: scale(0.84375);
-    transform-origin: left top;
   }
   .poem-editor:focus {
     outline: none;
@@ -276,10 +268,8 @@
           <p>所有用户共用，每日随机选取；仅管理员可编辑</p>
         </div>
       </div>
-      <div class="poem-editor-wrap">
-        <textarea id="poemInput" class="poem-editor" rows="8" spellcheck="false"
-                  placeholder="每行一句诗句"></textarea>
-      </div>
+      <textarea id="poemInput" class="poem-editor" rows="8" spellcheck="false"
+                placeholder="每行一句诗句"></textarea>
       <div class="poem-actions">
         <span class="poem-status" id="poemStatus">—</span>
         <button class="btn btn-primary" id="savePoemsBtn" type="button">保存诗句</button>
