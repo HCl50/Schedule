@@ -348,11 +348,56 @@
     }
   }
 
+  /** 苹果设备使用必应壁纸时，body 背景取壁纸顶部 5px 的平均色 */
+  function applyAppleTopColor(imageUrl) {
+    if (!imageUrl) return;
+    var ua = navigator.userAgent || '';
+    var apple = /iPhone|iPad|iPod|Macintosh/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!apple) return;
+
+    var image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = function () {
+      try {
+        var width = image.naturalWidth;
+        var height = image.naturalHeight;
+        if (!width || !height) return;
+
+        var strip = Math.min(5, height);
+        var canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = strip;
+        var context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) return;
+        context.drawImage(image, 0, 0, width, strip, 0, 0, width, strip);
+
+        var pixels = context.getImageData(0, 0, width, strip).data;
+        var red = 0;
+        var green = 0;
+        var blue = 0;
+        var count = 0;
+        for (var i = 0; i < pixels.length; i += 4) {
+          red += pixels[i];
+          green += pixels[i + 1];
+          blue += pixels[i + 2];
+          count += 1;
+        }
+        if (!count) return;
+
+        document.body.style.backgroundColor = 'rgb(' + Math.round(red / count) + ', ' +
+          Math.round(green / count) + ', ' + Math.round(blue / count) + ')';
+      } catch (error) { /* 跨域或解码失败时保留主题背景色 */ }
+    };
+    image.src = imageUrl;
+  }
+
   /** 设置壁纸背景与莫奈主色 */
   function applyWallpaper(data) {
     if (!data || !data.url) return;
     var escaped = String(data.url).replace(/"/g, '%22').replace(/\\/g, '%5C');
     root.style.setProperty('--wallpaper-image', 'url("' + escaped + '")');
+    applyAppleTopColor(data.url);
 
     var colors = data.colors && data.colors.light;
     if (colors) {
