@@ -36,7 +36,6 @@
     --danger: #A4453B;
     --card: rgba(255, 253, 250, 0.70);
     --card-strong: rgba(255, 253, 250, 0.86);
-    --scrim: rgba(10, 14, 18, 0.46);
     --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   }
 
@@ -66,7 +65,7 @@
     z-index: -1;
     pointer-events: none;
     background-color: #20242A;
-    background-image: linear-gradient(var(--scrim), var(--scrim)), var(--wallpaper-image, none);
+    background-image: var(--wallpaper-image, none);
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
@@ -341,7 +340,7 @@
 
   <aside class="caption" id="caption" aria-live="polite">
     <div class="caption-inner">
-      <p class="caption-kicker">Bing Daily Wallpaper</p>
+      <p class="caption-kicker">SCHEDULE</p>
       <p class="caption-text" id="captionText"></p>
       <p class="caption-location" id="captionLocation"></p>
       <p class="caption-credit" id="captionCredit"></p>
