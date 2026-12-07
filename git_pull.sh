@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-REMOTE="git@github.com:HCl50/Schedule.git"
+REMOTE="https://github.com/HCl50/Schedule.git"
 BRANCH="main"
 WORK="$(mktemp -d)"
 RESTORE_NEEDED=0
@@ -43,7 +43,7 @@ if [ -s "$WORK/json.list" ]; then
 fi
 
 # 2. 拉取远端并覆盖全部受版本控制的文件
-export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+export GIT_TERMINAL_PROMPT=0
 git -c safe.directory="$PWD" fetch --prune "$REMOTE" "$BRANCH"
 git -c safe.directory="$PWD" reset --hard FETCH_HEAD
 
