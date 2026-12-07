@@ -58,11 +58,10 @@
   --shadow-card: 0 1px 2px rgba(30, 28, 23, 0.04), 0 10px 30px rgba(30, 28, 23, 0.05);
   --shadow-panel: -8px 0 40px rgba(20, 19, 16, 0.12);
 
-  /* 必应每日壁纸：毛玻璃卡片与统一暗色遮罩（与登录页一致） */
+  /* 必应每日壁纸：毛玻璃卡片 */
   --glass-bg: rgba(255, 253, 250, 0.56);
   --glass-bg-strong: rgba(255, 253, 250, 0.78);
   --glass-line: rgba(30, 28, 23, 0.12);
-  --wallpaper-scrim: rgba(10, 14, 18, 0.46);
 
   /* 页面首屏布局 */
   --page-top: 32px;
@@ -2267,7 +2266,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   background-image: none;
 }
 
-/* 固定图层：壁纸不随页面滚动；统一使用与登录页一致的暗色遮罩 */
+/* 固定图层：壁纸不随页面滚动，并保持原始亮度 */
 [data-wallpaper="on"] body::before {
   content: "";
   position: fixed;
@@ -2275,7 +2274,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   z-index: 0;
   pointer-events: none;
   background-color: transparent;
-  background-image: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-image);
+  background-image: var(--wallpaper-image);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -2925,9 +2924,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           <div class="settings-card">
             <div class="settings-card-head">
               <div class="settings-card-title">当前版本</div>
-              <div class="settings-card-desc">V1.0.5</div>
+              <div class="settings-card-desc">V1.0.6 Beta</div>
             </div>
             <p class="settings-hint">更新日志：</p>
+            <p class="settings-hint">V1.0.6 Beta</p>
+            <p class="settings-hint">登录页壁纸标题改为 SCHEDULE</p>
+            <p class="settings-hint">移除必应壁纸的暗色遮罩，恢复壁纸原始亮度</p>
+            <p class="settings-hint">禁止页面缩放，所有输入框统一为 16px 字号</p>
+            <p class="settings-hint">日历新增「回到今天」，诗句视觉居中微调</p>
             <p class="settings-hint">V1.0.5</p>
             <p class="settings-hint">抽签按钮抖动幅度减小，并移除按钮与结果周围的虚线圆环</p>
             <p class="settings-hint">签文结果使用固定配色：鸿运 / 大吉 / 吉 / 小吉为红色，顺 / 平为淡蓝色</p>
