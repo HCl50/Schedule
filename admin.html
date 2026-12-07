@@ -2,10 +2,28 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#F7F3EC">
 <link rel="icon" href="images/schedule.ico" type="image/x-icon">
 <title>管理后台 · 课程表</title>
+<script>
+/* 禁止页面缩放：双击放大、双指缩放与 Ctrl + 滚轮缩放 */
+(function () {
+  var stop = function (event) { event.preventDefault(); };
+  document.addEventListener('gesturestart', stop, { passive: false });
+  document.addEventListener('gesturechange', stop, { passive: false });
+  document.addEventListener('gestureend', stop, { passive: false });
+  document.addEventListener('wheel', function (event) {
+    if (event.ctrlKey) event.preventDefault();
+  }, { passive: false });
+  var lastTouchEnd = 0;
+  document.addEventListener('touchend', function (event) {
+    var now = Date.now();
+    if (now - lastTouchEnd <= 300) event.preventDefault();
+    lastTouchEnd = now;
+  }, { passive: false });
+})();
+</script>
 <style>
   :root {
     --paper: #F7F3EC;
@@ -32,6 +50,11 @@
   }
 
   *, *::before, *::after { box-sizing: border-box; }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: pan-x pan-y; /* 禁止双指缩放，保留滚动 */
+  }
   body {
     margin: 0;
     font-family: var(--font-sans);
@@ -169,19 +192,27 @@
     word-break: break-word;
   }
 
-  .poem-editor {
-    width: 100%;
-    min-height: 180px;
+  /* 输入框字号固定为 16px 以规避 iOS Safari 聚焦放大，再用 scale 视觉还原 */
+  .poem-editor-wrap {
     margin-top: 16px;
-    padding: 12px 14px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
+    margin-bottom: -42.8px; /* 抵消缩放后多出的布局高度 */
+    overflow: hidden; /* 裁掉缩放前超出容器的布局宽度，避免页面横向滚动 */
+  }
+  .poem-editor {
+    width: calc(100% / 0.84375);
+    min-height: calc(180px / 0.84375);
+    margin: 0;
+    padding: calc(12px / 0.84375) calc(14px / 0.84375);
+    border: calc(1px / 0.84375) solid var(--line);
+    border-radius: calc(var(--radius-md) / 0.84375);
     background: var(--tint);
     color: var(--ink);
     font-family: var(--font-sans);
-    font-size: 13.5px;
+    font-size: 16px;
     line-height: 1.9;
     resize: vertical;
+    transform: scale(0.84375);
+    transform-origin: left top;
   }
   .poem-editor:focus {
     outline: none;
@@ -245,8 +276,10 @@
           <p>所有用户共用，每日随机选取；仅管理员可编辑</p>
         </div>
       </div>
-      <textarea id="poemInput" class="poem-editor" rows="8" spellcheck="false"
-                placeholder="每行一句诗句"></textarea>
+      <div class="poem-editor-wrap">
+        <textarea id="poemInput" class="poem-editor" rows="8" spellcheck="false"
+                  placeholder="每行一句诗句"></textarea>
+      </div>
       <div class="poem-actions">
         <span class="poem-status" id="poemStatus">—</span>
         <button class="btn btn-primary" id="savePoemsBtn" type="button">保存诗句</button>

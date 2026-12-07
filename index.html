@@ -2,10 +2,28 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#F7F3EC">
 <link rel="icon" href="images/schedule.ico" type="image/x-icon">
 <title>课程表</title>
+<script>
+/* 禁止页面缩放：双击放大、双指缩放与 Ctrl + 滚轮缩放 */
+(function () {
+  var stop = function (event) { event.preventDefault(); };
+  document.addEventListener('gesturestart', stop, { passive: false });
+  document.addEventListener('gesturechange', stop, { passive: false });
+  document.addEventListener('gestureend', stop, { passive: false });
+  document.addEventListener('wheel', function (event) {
+    if (event.ctrlKey) event.preventDefault();
+  }, { passive: false });
+  var lastTouchEnd = 0;
+  document.addEventListener('touchend', function (event) {
+    var now = Date.now();
+    if (now - lastTouchEnd <= 300) event.preventDefault();
+    lastTouchEnd = now;
+  }, { passive: false });
+})();
+</script>
 <style>
 /* =============================================================
    设计令牌
@@ -306,7 +324,11 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: pan-x pan-y; /* 禁止双指缩放，保留滚动 */
+}
 
 /* 隐藏所有滚动条（仍可滚动、可键盘操作） */
 html, body { scrollbar-width: none; -ms-overflow-style: none; }
@@ -350,6 +372,35 @@ button {
 input {
   font: inherit;
   color: inherit;
+}
+
+/* 输入框字号固定为 16px 以规避 iOS Safari 聚焦时自动放大，再用 scale 视觉还原原字号 */
+.input-scale {
+  display: flex;
+  align-items: center;
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 40px;
+}
+.input-scale > input {
+  width: calc(100% / 0.84375);
+  height: calc(40px / 0.84375);
+  min-width: 0;
+  padding: 0 calc(14px / 0.84375);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius-control) / 0.84375);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+  transform: scale(0.84375);
+  transform-origin: left center;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.input-scale > input::placeholder { color: var(--ink-3); }
+.input-scale > input:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: var(--card);
 }
 
 svg { display: block; }
@@ -1384,20 +1435,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   flex-wrap: wrap;
 }
 
-.add-form input[type="text"] {
-  flex: 1 1 140px;
-  min-width: 0;
-  height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--paper);
-  font-size: 13.5px;
-  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
-}
-.add-form input[type="text"]::placeholder { color: var(--ink-3); }
-.add-form input[type="text"]:focus { outline: none; border-color: var(--primary); background: var(--card); }
-
 /* 提醒事项 */
 .todo-list {
   display: flex;
@@ -1858,25 +1895,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   margin-top: 8px;
 }
 
-.settings-row input[type="text"],
-.settings-row input[type="password"] {
-  flex: 1;
-  min-width: 0;
-  height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--paper);
-  font-size: 13.5px;
-  transition: border-color var(--dur) var(--ease-standard),
-              background-color var(--dur) var(--ease-standard);
-}
-.settings-row input[type="text"]:focus,
-.settings-row input[type="password"]:focus {
-  outline: none;
-  border-color: var(--primary);
-  background: var(--card);
-}
 .settings-row .btn { flex: none; }
 
 .settings-group textarea {
@@ -2531,7 +2549,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
         </div>
       </div>
       <form class="add-form" id="todoForm">
-        <input type="text" id="todoInput" placeholder="添加待办" maxlength="80" aria-label="待办内容">
+        <div class="input-scale">
+          <input type="text" id="todoInput" placeholder="添加待办" maxlength="80" aria-label="待办内容">
+        </div>
         <button class="btn btn-primary btn-compact" type="submit">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2602,7 +2622,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
         </div>
         <ul class="event-list" id="eventList"></ul>
         <form class="add-form" id="eventForm">
-          <input type="text" id="eventTitle" placeholder="添加日程" maxlength="60" aria-label="日程内容">
+          <div class="input-scale">
+            <input type="text" id="eventTitle" placeholder="添加日程" maxlength="60" aria-label="日程内容">
+          </div>
           <button class="time-trigger" type="button" id="eventTimeBtn"
                   aria-haspopup="dialog" aria-label="选择日程时间">选择时间</button>
           <button class="btn btn-primary btn-compact" type="submit">
@@ -2695,7 +2717,9 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
               <div class="settings-card-desc">最多 20 个字符，仅影响界面显示，不改变登录用户名。</div>
             </div>
             <div class="settings-row">
-              <input type="text" id="userNameInput" maxlength="20" placeholder="同学" autocomplete="off">
+              <div class="input-scale">
+                <input type="text" id="userNameInput" maxlength="20" placeholder="同学" autocomplete="off">
+              </div>
               <button class="btn btn-primary btn-compact" type="button" id="saveNameBtn">保存</button>
             </div>
           </div>
@@ -2729,19 +2753,25 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
             <div class="settings-field">
               <label class="field-label" for="currentPasswordInput">当前密码</label>
               <div class="settings-row">
-                <input type="password" id="currentPasswordInput" maxlength="64" placeholder="输入当前密码" autocomplete="current-password">
+                <div class="input-scale">
+                  <input type="password" id="currentPasswordInput" maxlength="64" placeholder="输入当前密码" autocomplete="current-password">
+                </div>
               </div>
             </div>
             <div class="settings-field">
               <label class="field-label" for="newPasswordInput">新密码</label>
               <div class="settings-row">
-                <input type="password" id="newPasswordInput" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
+                <div class="input-scale">
+                  <input type="password" id="newPasswordInput" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
+                </div>
               </div>
             </div>
             <div class="settings-field">
               <label class="field-label" for="confirmPasswordInput">确认新密码</label>
               <div class="settings-row">
-                <input type="password" id="confirmPasswordInput" maxlength="64" placeholder="再次输入新密码" autocomplete="new-password">
+                <div class="input-scale">
+                  <input type="password" id="confirmPasswordInput" maxlength="64" placeholder="再次输入新密码" autocomplete="new-password">
+                </div>
               </div>
             </div>
             <button class="btn btn-primary settings-import" type="button" id="savePasswordBtn">修改密码</button>
