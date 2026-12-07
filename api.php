@@ -25,6 +25,7 @@
  *   POST selectWallpaper     选择收藏壁纸 / 恢复每日壁纸
  *   POST drawFortune    抽取当日签文（每天一次，结果由服务端生成）
  *   GET  adminOverview  管理后台概览（仅管理员）
+ *   POST adminGitPull   拉取 GitHub 更新（仅管理员）
  *
  * 数据文件：
  *   schedule.json        默认课程表模板（注册新用户时复制）
@@ -373,6 +374,12 @@ function dispatch(): void
             respond(['ok' => true, 'data' => ['poems' => savePoemLibrary($poemLines)]]);
             break;
 
+        case 'adminGitPull':
+            requireMethod('POST');
+            requireAdmin();
+            respond(['ok' => true, 'data' => gitPullUpdate()]);
+            break;
+
         default:
             throw new ApiError('未知的 action 参数', 400);
     }
@@ -485,6 +492,16 @@ function hashPassword(string $password): string
 function verifyPassword(string $password, string $hash): bool
 {
     return hash_equals($hash, hashPassword($password));
+}
+
+/** 获取客户端 IP，用于记录最近登录地址 */
+function clientIp(): string
+{
+    $ip = isset($_SERVER['REMOTE_ADDR']) ? trim((string) $_SERVER['REMOTE_ADDR']) : '';
+    if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+        return '';
+    }
+    return limitText($ip, 45);
 }
 
 /* =============================================================
@@ -621,6 +638,9 @@ function normalizeUsersStore($data): array
                 'lastLoginAt' => (isset($user['lastLoginAt']) && is_string($user['lastLoginAt']))
                     ? $user['lastLoginAt']
                     : '',
+                'lastLoginIp' => (isset($user['lastLoginIp']) && is_string($user['lastLoginIp']))
+                    ? limitText($user['lastLoginIp'], 45)
+                    : '',
             ];
         }
     }
@@ -746,6 +766,7 @@ function registerUser(array $body): array
         'passkeys' => [],
         'createdAt' => date('c'),
         'lastLoginAt' => date('c'),
+        'lastLoginIp' => clientIp(),
     ];
 
     // 先创建用户数据目录；若用户名冲突再清理
@@ -795,6 +816,7 @@ function loginUser(array $body): array
         foreach ($store['users'] as $index => $user) {
             if ($user['id'] === $matched['id']) {
                 $store['users'][$index]['lastLoginAt'] = date('c');
+                $store['users'][$index]['lastLoginIp'] = clientIp();
                 return $store['users'][$index];
             }
         }
@@ -1422,6 +1444,7 @@ function passkeyLogin(array $body): array
                         $newCount
                     );
                     $store['users'][$index]['lastLoginAt'] = date('c');
+                    $store['users'][$index]['lastLoginIp'] = clientIp();
                     return $store['users'][$index];
                 }
             }
@@ -2805,6 +2828,7 @@ function buildUserSummary(array $user): array
         'dataBytes' => $bytes,
         'createdAt' => (string) $user['createdAt'],
         'lastLoginAt' => (string) $user['lastLoginAt'],
+        'lastLoginIp' => (string) ($user['lastLoginIp'] ?? ''),
     ];
 }
 
@@ -2864,5 +2888,38 @@ function adminOverview(): array
             'updatedAt' => $wallpaper['updatedAt'],
         ],
         'generatedAt' => date('c'),
+    ];
+}
+
+/** 管理员执行 git_pull.sh 拉取更新，返回脚本输出 */
+function gitPullUpdate(): array
+{
+    if (!function_exists('exec')) {
+        throw new ApiError('服务器已禁用 exec，无法执行更新脚本', 500);
+    }
+    $script = __DIR__ . '/git_pull.sh';
+    if (!is_file($script)) {
+        throw new ApiError('缺少 git_pull.sh，无法拉取更新', 500);
+    }
+
+    @set_time_limit(120);
+    $output = [];
+    $code = 0;
+    try {
+        exec('bash ' . escapeshellarg($script) . ' 2>&1', $output, $code);
+    } catch (Throwable $error) {
+        throw new ApiError('执行更新脚本失败：' . $error->getMessage(), 500);
+    }
+
+    $text = implode("\n", $output);
+    if (strlen($text) > 8000) {
+        $text = substr($text, 0, 8000) . "\n…输出已截断";
+    }
+
+    return [
+        'success' => $code === 0,
+        'exitCode' => $code,
+        'output' => $text,
+        'pulledAt' => date('c'),
     ];
 }
