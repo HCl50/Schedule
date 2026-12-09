@@ -2888,7 +2888,34 @@ function adminOverview(): array
             'updatedAt' => $wallpaper['updatedAt'],
         ],
         'generatedAt' => date('c'),
+        'commit' => currentCommitHash(),
     ];
+}
+
+/** 当前运行代码对应的提交短哈希 */
+function currentCommitHash(): string
+{
+    $versionFile = __DIR__ . '/.deployed-commit';
+    if (is_file($versionFile)) {
+        $saved = trim((string) @file_get_contents($versionFile));
+        if (preg_match('/^[0-9a-f]{7,40}$/i', $saved)) {
+            return substr($saved, 0, 7);
+        }
+    }
+
+    if (!function_exists('exec')) {
+        return '';
+    }
+
+    $output = [];
+    $code = 0;
+    @exec(
+        'git -c safe.directory=' . escapeshellarg(__DIR__) . ' rev-parse --short=7 HEAD 2>/dev/null',
+        $output,
+        $code
+    );
+    $commit = isset($output[0]) ? trim((string) $output[0]) : '';
+    return ($code === 0 && preg_match('/^[0-9a-f]{7,40}$/i', $commit)) ? $commit : '';
 }
 
 /** 管理员执行 git_pull.sh 拉取更新，返回脚本输出 */
@@ -2911,7 +2938,13 @@ function gitPullUpdate(): array
         throw new ApiError('执行更新脚本失败：' . $error->getMessage(), 500);
     }
 
-    $text = implode("\n", $output);
+    $fullText = implode("\n", $output);
+    // 记录脚本实际拉取到的提交，兼容还没有写入版本文件的旧脚本
+    if ($code === 0 && preg_match('/(?:完成：|HEAD is now at )([0-9a-f]{7,40})/i', $fullText, $matched)) {
+        @file_put_contents(__DIR__ . '/.deployed-commit', $matched[1] . "\n", LOCK_EX);
+    }
+
+    $text = $fullText;
     if (strlen($text) > 8000) {
         $text = substr($text, 0, 8000) . "\n…输出已截断";
     }
@@ -2921,5 +2954,6 @@ function gitPullUpdate(): array
         'exitCode' => $code,
         'output' => $text,
         'pulledAt' => date('c'),
+        'commit' => currentCommitHash(),
     ];
 }

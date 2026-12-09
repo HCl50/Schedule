@@ -4,4 +4,5 @@
 /wallpaper.json
 /poems.json
 /.htaccess
+/.deployed-commit
 *.tmp
