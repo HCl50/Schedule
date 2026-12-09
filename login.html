@@ -228,7 +228,7 @@
     text-transform: uppercase;
     opacity: 0.82;
   }
-  .caption-text { font-size: 19px; line-height: 1.8; font-weight: 500; }
+  .caption-text { font-size: 20.5px; line-height: 1.8; font-weight: 500; }
   .caption-location { margin-top: 6px; font-size: 14px; line-height: 1.7; opacity: 0.90; }
   .caption-credit { margin-top: 4px; font-size: 11.5px; line-height: 1.5; opacity: 0.68; }
   .caption-date { margin-top: 16px; font-size: 12.5px; opacity: 0.78; }
@@ -460,20 +460,22 @@
       if (colors.onPrimary) root.style.setProperty('--on-primary', colors.onPrimary);
     }
 
-    var scene = data.scene || data.title || '';
+    var title = data.title || data.scene || '';
+    var scene = data.title ? (data.scene || '') : '';
     var location = data.location || '';
+    var detail = [scene, location].filter(function (part) { return part; }).join('，');
     var credit = data.credit || '';
     if (credit && credit.charAt(0) !== '©') credit = '© ' + credit;
 
-    captionText.textContent = scene;
-    captionText.hidden = scene === '';
-    captionLocation.textContent = location;
-    captionLocation.hidden = location === '';
+    captionText.textContent = title;
+    captionText.hidden = title === '';
+    captionLocation.textContent = detail;
+    captionLocation.hidden = detail === '';
     captionCredit.textContent = credit;
     captionCredit.hidden = credit === '';
     captionDate.textContent = data.date || '';
     captionDate.hidden = !data.date;
-    caption.hidden = scene === '' && location === '' && credit === '' && !data.date;
+    caption.hidden = title === '' && detail === '' && credit === '' && !data.date;
   }
 
   /** 切换登录 / 注册 */

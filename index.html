@@ -502,7 +502,7 @@ body.is-leaving::after {
   text-shadow: 0 1px 16px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 .wallpaper-caption-scene {
-  font-size: 14.3px;
+  font-size: 15.5px;
   line-height: 1.5;
 }
 .wallpaper-caption-location {
@@ -3342,6 +3342,16 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     if (el.greeting.textContent !== text) el.greeting.textContent = text;
   }
 
+  /** 壁纸文字：第一行标题，第二行场景与地址，第三行署名 */
+  function wallpaperTextParts(wallpaper) {
+    const title = wallpaper.title || wallpaper.scene || '';
+    const scene = wallpaper.title ? (wallpaper.scene || '') : '';
+    const detail = [scene, wallpaper.location || '']
+      .filter(function (part) { return part; })
+      .join('，');
+    return { title: title, detail: detail, credit: wallpaper.credit || '' };
+  }
+
   /** 顶栏副标题：普通模式显示每日诗句，壁纸模式显示图片描述（空串时由 CSS :empty 隐藏） */
   function renderHeroSubtitle() {
     if (state.profile.wallpaper) {
@@ -3351,17 +3361,15 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       el.wallpaperCaption.hidden = !wallpaper;
 
       if (wallpaper) {
-        const scene = wallpaper.scene || wallpaper.title || '';
-        const location = wallpaper.location || '';
-        const credit = wallpaper.credit || '';
-        el.wallpaperScene.textContent = scene;
-        el.wallpaperScene.hidden = scene === '';
-        el.wallpaperLocation.textContent = location;
-        el.wallpaperLocation.hidden = location === '';
-        el.wallpaperCredit.textContent = credit === ''
+        const parts = wallpaperTextParts(wallpaper);
+        el.wallpaperScene.textContent = parts.title;
+        el.wallpaperScene.hidden = parts.title === '';
+        el.wallpaperLocation.textContent = parts.detail;
+        el.wallpaperLocation.hidden = parts.detail === '';
+        el.wallpaperCredit.textContent = parts.credit === ''
           ? ''
-          : (credit.charAt(0) === '©' ? credit : '© ' + credit);
-        el.wallpaperCredit.hidden = credit === '';
+          : (parts.credit.charAt(0) === '©' ? parts.credit : '© ' + parts.credit);
+        el.wallpaperCredit.hidden = parts.credit === '';
       }
       return;
     }
@@ -4639,11 +4647,12 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       return;
     }
 
-    el.wallpaperPreviewScene.textContent = data.scene || data.title || '必应每日壁纸';
+    const parts = wallpaperTextParts(data);
+    el.wallpaperPreviewScene.textContent = parts.title || '必应每日壁纸';
     const bits = [];
     if (state.profile.wallpaperSelected === data.id) bits.push('使用中的收藏壁纸');
-    if (data.location) bits.push(data.location);
-    const credit = wallpaperCredit(data.credit);
+    if (parts.detail) bits.push(parts.detail);
+    const credit = wallpaperCredit(parts.credit);
     if (credit) bits.push(credit);
     if (!state.profile.wallpaper) bits.push('壁纸已关闭');
     el.wallpaperPreviewMeta.textContent = bits.join(' · ') || (data.date || '每日壁纸');
@@ -4732,22 +4741,28 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       const card = document.createElement('article');
       card.className = 'favorite-card' + (item.id === selected ? ' is-selected' : '');
 
+      const parts = wallpaperTextParts(item);
+
       const thumb = document.createElement('div');
       thumb.className = 'favorite-thumb';
       thumb.style.backgroundImage = cssImageUrl(item.url);
       thumb.setAttribute('role', 'img');
-      thumb.setAttribute('aria-label', item.scene || item.title || '收藏的壁纸');
+      thumb.setAttribute('aria-label', parts.title || '收藏的壁纸');
 
       const body = document.createElement('div');
       body.className = 'favorite-body';
 
       const scene = document.createElement('p');
       scene.className = 'favorite-scene';
-      scene.textContent = item.scene || item.title || '必应壁纸';
+      scene.textContent = parts.title || '必应壁纸';
 
       const meta = document.createElement('p');
       meta.className = 'favorite-meta';
-      meta.textContent = [item.date, item.location, wallpaperCredit(item.credit)]
+      meta.textContent = [
+        item.date,
+        parts.detail,
+        wallpaperCredit(parts.credit)
+      ]
         .filter(function (part) { return part; })
         .join(' · ');
 
