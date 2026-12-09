@@ -34,6 +34,11 @@ rm -rf "$SRC_DIR/.git"
 
 cd "$SCRIPT_DIR"
 
+# 记录当前运行代码对应的提交，供后台展示
+write_commit() {
+  printf '%s\n' "$REV" > "$SCRIPT_DIR/.deployed-commit" 2>/dev/null || true
+}
+
 mapfile -d '' -t REMOTE_FILES < <(cd "$SRC_DIR" && find . -type f -print0)
 if [[ ${#REMOTE_FILES[@]} -eq 0 ]]; then
   echo "!! 仓库文件列表为空，疑似克隆异常" >&2
@@ -46,6 +51,7 @@ mapfile -d '' -t LOCAL_FILES < <(
     ! -path './.git/*' \
     ! -path './data/*' \
     ! -name '.htaccess' \
+    ! -name '.deployed-commit' \
     ! -name 'git_pull.sh' \
     -print0
 )
@@ -90,6 +96,7 @@ done
 echo "==> JSON 变化: $NEW_JSON | 其他变化: $OTHER_CHANGE | 本地删除: $DELETED"
 
 if [[ $NEW_JSON -eq 0 && $OTHER_CHANGE -eq 0 && $DELETED -eq 0 ]]; then
+  write_commit
   echo "==> 无任何变化，跳过更新。"
   exit 0
 fi
@@ -119,4 +126,5 @@ for f in "${REMOTE_FILES[@]}"; do
   fi
 done
 
+write_commit
 echo "==> 完成：$REV"

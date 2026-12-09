@@ -272,6 +272,19 @@
     flex-wrap: wrap;
     margin-top: 16px;
   }
+  .update-current {
+    margin-top: 12px;
+    font-size: 12.5px;
+    color: var(--ink-3);
+  }
+  .update-current code {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--tint);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
   .update-output {
     margin-top: 14px;
     padding: 14px 16px;
@@ -404,6 +417,8 @@
                 <p>从 https://github.com/HCl50/Schedule.git 拉取 main 分支，覆盖代码文件。已有 JSON 数据会保留，GitHub 新增的 JSON 会一并拉取。</p>
               </div>
             </div>
+            <p class="update-current">当前版本：V1.0.6 · 当前运行提交：<code id="currentCommit">—</code></p>
+            <p class="update-current">更新内容：修复了已知问题</p>
             <div class="update-row">
               <button class="btn btn-primary" id="gitPullBtn" type="button">拉取更新</button>
               <span class="poem-status" id="gitPullStatus">尚未执行</span>
@@ -432,6 +447,7 @@
   var gitPullBtn = document.getElementById('gitPullBtn');
   var gitPullStatus = document.getElementById('gitPullStatus');
   var gitPullOutput = document.getElementById('gitPullOutput');
+  var currentCommit = document.getElementById('currentCommit');
   var adminTabs = Array.prototype.slice.call(document.querySelectorAll('.admin-tab'));
   var adminViews = Array.prototype.slice.call(document.querySelectorAll('.admin-view'));
 
@@ -640,6 +656,7 @@
         gitPullStatus.textContent = data.success
           ? '更新完成，如界面有变化请刷新页面'
           : '更新失败（退出码 ' + data.exitCode + '）';
+        if (data.commit) currentCommit.textContent = data.commit;
         gitPullOutput.textContent = data.output || '（脚本无输出）';
         gitPullOutput.hidden = false;
       })
@@ -677,6 +694,7 @@
       renderUsers(data.users);
       renderWallpaper(data.wallpaper);
       loadPoems();
+      currentCommit.textContent = data.commit || '未知';
     }).catch(function (error) {
       if (error.status === 401) {
         window.location.replace('login.html');
