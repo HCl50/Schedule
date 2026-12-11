@@ -820,6 +820,22 @@ body.is-leaving::after {
   color: var(--ink-3);
 }
 
+/* 「今日安排」折叠开关 */
+.rail-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: -10px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-3);
+  transition: background-color var(--dur) var(--ease);
+}
+.rail-toggle:hover { background: var(--tint); }
+.rail-toggle svg { transition: transform 240ms var(--ease-emphasized); }
+.rail-block:not(.is-collapsed) .rail-toggle svg { transform: rotate(180deg); }
+
 /* “回到当前”：平时淡出且不响应指针，进入预览时渐显 */
 .rail-back {
   display: inline-flex;
@@ -859,7 +875,19 @@ body.is-leaving::after {
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 4px;
+  max-height: 180px;
+  opacity: 1;
+  transition: max-height 320ms var(--ease-emphasized),
+              opacity 200ms var(--ease),
+              padding-bottom 320ms var(--ease-emphasized);
 }
+.rail-block.is-collapsed .rail {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.rail-block.is-collapsed .rail-head { margin-bottom: 0; }
 
 .rail-item {
   position: relative;
@@ -1871,6 +1899,14 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   color: var(--ink-3);
   line-height: 1.6;
 }
+.settings-hint code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--tint);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
 
 /* 关于：更早的更新日志默认收起 */
 .changelog-more { margin-top: 4px; }
@@ -2560,9 +2596,15 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       <span id="progressFill"></span>
     </div>
     <p class="now-next" id="nowNext">—</p>
-    <div class="rail-block">
+    <div class="rail-block is-collapsed">
       <div class="rail-head">
-        <p class="rail-caption">今日安排</p>
+        <button class="rail-toggle" id="railToggle" type="button" aria-expanded="false" aria-controls="periodRail">
+          <span class="rail-caption">今日安排</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"></path>
+          </svg>
+        </button>
         <button class="rail-back" id="backToNowBtn" type="button" aria-hidden="true">回到当前</button>
       </div>
       <div class="rail" id="periodRail">
@@ -2929,6 +2971,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
               <div class="settings-card-title">当前版本</div>
               <div class="settings-card-desc">V1.0.6</div>
             </div>
+            <p class="settings-hint">当前运行提交：<code id="aboutCommit">—</code></p>
             <p class="settings-hint">更新日志：</p>
             <p class="settings-hint">V1.0.6</p>
             <p class="settings-hint">修复了已知问题</p>
@@ -3159,6 +3202,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     nowNext: document.getElementById('nowNext'),
     periodRail: document.getElementById('periodRail'),
     backToNowBtn: document.getElementById('backToNowBtn'),
+    railToggle: document.getElementById('railToggle'),
+    aboutCommit: document.getElementById('aboutCommit'),
 
     importBtn: document.getElementById('importBtn'),
     csvInput: document.getElementById('csvInput'),
@@ -5844,6 +5889,12 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       selectRailPreview(rowIndex);
     });
     el.backToNowBtn.addEventListener('click', clearPreview);
+    el.railToggle.addEventListener('click', function () {
+      const block = el.railToggle.closest('.rail-block');
+      if (!block) return;
+      const collapsed = block.classList.toggle('is-collapsed');
+      el.railToggle.setAttribute('aria-expanded', String(!collapsed));
+    });
 
     // 主题：明暗模式
     if (el.modeOptions) {
@@ -5954,6 +6005,16 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     });
   }
 
+  /** 读取当前运行代码的提交版本，显示在「关于」 */
+  async function loadVersion() {
+    try {
+      const data = await apiRequest('version');
+      if (el.aboutCommit && data && data.commit) el.aboutCommit.textContent = data.commit;
+    } catch (error) {
+      // 读取失败时保留占位符，不影响其他功能
+    }
+  }
+
   /** 入口 */
   async function init() {
     bindEvents();
@@ -5978,7 +6039,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     document.body.classList.add('is-ready');
 
     // 课程表与用户信息互不依赖，并行读取
-    await Promise.all([loadSchedule(false), loadProfile()]);
+    await Promise.all([loadSchedule(false), loadProfile(), loadVersion()]);
     tick();
     window.setInterval(tick, 1000);
   }

@@ -17,6 +17,7 @@
  *   POST toggleTodo     勾选/取消提醒        { id, done }
  *   POST deleteTodo     删除提醒            { id }
  *   GET  getProfile     读取当前用户信息
+ *   GET  version        读取当前运行代码的提交版本
  *   POST saveProfile    增量更新当前用户信息
  *   GET  getWallpaper   读取当前壁纸（公开，已选择收藏时返回收藏）
  *   GET  getFavorites   读取收藏的壁纸
@@ -309,6 +310,12 @@ function dispatch(): void
             $profileData = loadProfile();
             $profileData['today'] = appToday();
             respond(['ok' => true, 'data' => $profileData]);
+            break;
+
+        case 'version':
+            requireMethod('GET');
+            requireLogin();
+            respond(['ok' => true, 'data' => ['commit' => currentCommitHash()]]);
             break;
 
         case 'saveProfile':
