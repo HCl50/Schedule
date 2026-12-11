@@ -20,10 +20,8 @@
  *   GET  version        读取当前运行代码的提交版本
  *   POST saveProfile    增量更新当前用户信息
  *   GET  getWallpaper   读取当前壁纸（公开，已选择收藏时返回收藏）
- *   GET  getFavorites   读取收藏的壁纸
- *   POST favoriteWallpaper   收藏当天壁纸
- *   POST unfavoriteWallpaper 取消收藏
- *   POST selectWallpaper     选择收藏壁纸 / 恢复每日壁纸
+ *   GET  getWallpaperHistory 读取历史壁纸列表与当前选择
+ *   POST selectWallpaper     选择历史壁纸 / 恢复每日壁纸
  *   POST drawFortune    抽取当日签文（每天一次，结果由服务端生成）
  *   GET  adminOverview  管理后台概览（仅管理员）
  *   POST adminGitPull   拉取 GitHub 更新（仅管理员）
@@ -56,6 +54,10 @@ const POEMS_FILE = __DIR__ . '/poems.json';
 const DATA_DIR = __DIR__ . '/data';
 /** 每日壁纸与配色文件 */
 const WALLPAPER_FILE = __DIR__ . '/wallpaper.json';
+/** 历史壁纸归档文件 */
+const WALLPAPER_HISTORY_FILE = __DIR__ . '/wallpaper_history.json';
+/** 历史壁纸最多保留数量 */
+const WALLPAPER_HISTORY_LIMIT = 90;
 /** 密码盐 */
 const PASSWORD_SALT = 'llcjbx';
 /** 默认管理员账号，仅首次创建 users.json 时写入 */
@@ -329,22 +331,10 @@ function dispatch(): void
             respond(['ok' => true, 'data' => currentWallpaper()]);
             break;
 
-        case 'getFavorites':
+        case 'getWallpaperHistory':
             requireMethod('GET');
             requireLogin();
-            respond(['ok' => true, 'data' => wallpaperFavoritesPayload(loadProfile())]);
-            break;
-
-        case 'favoriteWallpaper':
-            requireMethod('POST');
-            requireLogin();
-            respond(['ok' => true, 'data' => favoriteCurrentWallpaper()]);
-            break;
-
-        case 'unfavoriteWallpaper':
-            requireMethod('POST');
-            requireLogin();
-            respond(['ok' => true, 'data' => unfavoriteWallpaper(jsonBody())]);
+            respond(['ok' => true, 'data' => wallpaperHistoryPayload(loadProfile())]);
             break;
 
         case 'selectWallpaper':
@@ -1535,13 +1525,13 @@ function ensureDataDir(): void
 function protectDataFile(): void
 {
     $htaccess = __DIR__ . '/.htaccess';
-    $marker = '# schedule-data-protection-v2';
+    $marker = '# schedule-data-protection-v3';
     $existing = @file_get_contents($htaccess);
     if ($existing !== false && strpos($existing, $marker) !== false) {
         return;
     }
     $rules = $marker . "\n"
-        . '<FilesMatch "^(schedule|user|users|wallpaper|poems)\.json$">' . "\n"
+        . '<FilesMatch "^(schedule|user|users|wallpaper|wallpaper_history|poems)\.json$">' . "\n"
         . "  <IfModule mod_authz_core.c>\n"
         . "    Require all denied\n"
         . "  </IfModule>\n"
@@ -2265,7 +2255,6 @@ function defaultProfile(): array
         'theme' => 'moss',
         'colorMode' => 'system',
         'wallpaper' => false,
-        'wallpaperFavorites' => [],
         'wallpaperSelected' => '',
         'showSeconds' => false,
         'poem' => ['date' => '', 'text' => ''],
@@ -2332,16 +2321,16 @@ function normalizeProfile(array $data): array
         }
     }
 
-    $favorites = normalizeWallpaperFavorites(
+    // 旧版收藏数据迁入全局历史壁纸，保留已选中的壁纸
+    $legacyFavorites = normalizeWallpaperFavorites(
         isset($data['wallpaperFavorites']) ? $data['wallpaperFavorites'] : []
     );
+    if ($legacyFavorites !== []) {
+        archiveWallpaperRecords($legacyFavorites);
+    }
     $selected = (isset($data['wallpaperSelected']) && is_string($data['wallpaperSelected']))
         ? trim($data['wallpaperSelected'])
         : '';
-    $favoriteIds = array_column($favorites, 'id');
-    if ($selected === '' || !in_array($selected, $favoriteIds, true)) {
-        $selected = '';
-    }
 
     $fortune = normalizeFortune(isset($data['fortune']) ? $data['fortune'] : []);
 
@@ -2350,7 +2339,6 @@ function normalizeProfile(array $data): array
         'theme' => $theme,
         'colorMode' => $colorMode,
         'wallpaper' => isset($data['wallpaper']) ? (bool) $data['wallpaper'] : false,
-        'wallpaperFavorites' => $favorites,
         'wallpaperSelected' => $selected,
         'showSeconds' => isset($data['showSeconds']) ? (bool) $data['showSeconds'] : false,
         'poem' => $poem,
@@ -2557,7 +2545,7 @@ function normalizeWallpaperRecord($data): ?array
     ];
 }
 
-/** 归一化收藏列表，最多 30 张 */
+/** 归一化收藏列表（仅用于旧数据迁移），最多 30 张 */
 function normalizeWallpaperFavorites($items): array
 {
     if (!is_array($items)) {
@@ -2577,6 +2565,127 @@ function normalizeWallpaperFavorites($items): array
         }
     }
     return $result;
+}
+
+/** 读取历史壁纸列表（按日期倒序） */
+function loadWallpaperHistory(): array
+{
+    if (!is_file(WALLPAPER_HISTORY_FILE)) {
+        return [];
+    }
+    $raw = @file_get_contents(WALLPAPER_HISTORY_FILE);
+    if ($raw === false || trim($raw) === '') {
+        return [];
+    }
+    $data = json_decode($raw, true);
+    $items = (is_array($data) && isset($data['items']) && is_array($data['items']))
+        ? $data['items']
+        : [];
+
+    $result = [];
+    $seen = [];
+    foreach ($items as $item) {
+        $record = normalizeWallpaperRecord($item);
+        if ($record === null || isset($seen[$record['id']])) {
+            continue;
+        }
+        $record['addedAt'] = (isset($item['addedAt']) && is_string($item['addedAt']))
+            ? $item['addedAt']
+            : '';
+        $seen[$record['id']] = true;
+        $result[] = $record;
+        if (count($result) >= WALLPAPER_HISTORY_LIMIT) {
+            break;
+        }
+    }
+
+    usort($result, function (array $a, array $b): int {
+        $keyA = $a['date'] !== '' ? $a['date'] : $a['addedAt'];
+        $keyB = $b['date'] !== '' ? $b['date'] : $b['addedAt'];
+        return strcmp($keyB, $keyA);
+    });
+    return $result;
+}
+
+/** 写入历史壁纸列表 */
+function persistWallpaperHistory(array $items): void
+{
+    $unique = [];
+    foreach ($items as $item) {
+        if (!is_array($item) || !isset($item['id']) || !is_string($item['id'])) {
+            continue;
+        }
+        if (!isset($unique[$item['id']])) {
+            $unique[$item['id']] = $item;
+        }
+    }
+
+    $items = array_values($unique);
+    usort($items, function (array $a, array $b): int {
+        $keyA = ($a['date'] ?? '') !== '' ? $a['date'] : ($a['addedAt'] ?? '');
+        $keyB = ($b['date'] ?? '') !== '' ? $b['date'] : ($b['addedAt'] ?? '');
+        return strcmp($keyB, $keyA);
+    });
+    $items = array_slice($items, 0, WALLPAPER_HISTORY_LIMIT);
+
+    $lock = @fopen(WALLPAPER_HISTORY_FILE . '.lock', 'c');
+    if ($lock !== false) {
+        @flock($lock, LOCK_EX);
+    }
+    writeJsonAtomic(WALLPAPER_HISTORY_FILE, [
+        'version' => 1,
+        'updatedAt' => date('c'),
+        'items' => $items,
+    ]);
+    if ($lock !== false) {
+        @flock($lock, LOCK_UN);
+        @fclose($lock);
+    }
+}
+
+/** 归档一条壁纸（同 ID 已存在时跳过） */
+function archiveWallpaperRecord(?array $record): void
+{
+    if ($record === null) {
+        return;
+    }
+
+    $items = loadWallpaperHistory();
+    foreach ($items as $item) {
+        if ($item['id'] === $record['id']) {
+            return;
+        }
+    }
+
+    $record['addedAt'] = !empty($record['addedAt']) ? $record['addedAt'] : date('c');
+    $items[] = $record;
+    persistWallpaperHistory($items);
+}
+
+/** 批量归档壁纸（旧收藏迁移） */
+function archiveWallpaperRecords(array $records): void
+{
+    $items = loadWallpaperHistory();
+    $existing = [];
+    foreach ($items as $item) {
+        $existing[$item['id']] = true;
+    }
+
+    $changed = false;
+    foreach ($records as $item) {
+        $record = normalizeWallpaperRecord($item);
+        if ($record === null || isset($existing[$record['id']])) {
+            continue;
+        }
+        $record['addedAt'] = !empty($record['addedAt']) ? $record['addedAt'] : date('c');
+        $items[] = $record;
+        $existing[$record['id']] = true;
+        $changed = true;
+    }
+
+    if ($changed) {
+        persistWallpaperHistory($items);
+    }
 }
 
 /**
@@ -2599,7 +2708,11 @@ function loadWallpaper(): ?array
         return null;
     }
 
-    return normalizeWallpaperRecord($data);
+    $record = normalizeWallpaperRecord($data);
+    if ($record !== null) {
+        archiveWallpaperRecord($record);
+    }
+    return $record;
 }
 
 /** 只保留合法的 #RRGGBB 颜色，避免把异常内容写进样式 */
@@ -2627,7 +2740,7 @@ function normalizeWallpaperColors($colors): array
 }
 
 /**
- * 当前用户实际看到的壁纸：优先使用已选中的收藏，否则使用每日壁纸
+ * 当前用户实际看到的壁纸：优先使用选中的历史壁纸，否则使用每日壁纸
  */
 function currentWallpaper(): ?array
 {
@@ -2640,33 +2753,39 @@ function currentWallpaper(): ?array
     $profile = readProfileForUser($user);
     $selected = $profile['wallpaperSelected'];
     if ($selected !== '') {
-        foreach ($profile['wallpaperFavorites'] as $favorite) {
-            if ($favorite['id'] === $selected) {
-                return $favorite;
+        foreach (loadWallpaperHistory() as $item) {
+            if ($item['id'] === $selected) {
+                return $item;
             }
         }
     }
     return $daily;
 }
 
-/** 收藏 / 壁纸选择相关的返回结构 */
-function wallpaperFavoritesPayload(array $profile): array
+/** 历史壁纸列表与当前选择 */
+function wallpaperHistoryPayload(array $profile): array
 {
     $daily = loadWallpaper();
-    $current = $daily;
+    $history = loadWallpaperHistory();
     $selected = $profile['wallpaperSelected'];
+    $current = $daily;
+    $found = false;
 
     if ($selected !== '') {
-        foreach ($profile['wallpaperFavorites'] as $favorite) {
-            if ($favorite['id'] === $selected) {
-                $current = $favorite;
+        foreach ($history as $item) {
+            if ($item['id'] === $selected) {
+                $current = $item;
+                $found = true;
                 break;
             }
         }
     }
+    if (!$found) {
+        $selected = '';
+    }
 
     return [
-        'favorites' => $profile['wallpaperFavorites'],
+        'history' => $history,
         'selected' => $selected,
         'wallpaper' => (bool) $profile['wallpaper'],
         'daily' => $daily,
@@ -2674,74 +2793,7 @@ function wallpaperFavoritesPayload(array $profile): array
     ];
 }
 
-/** 收藏当天壁纸 */
-function favoriteCurrentWallpaper(): array
-{
-    $user = requireLogin();
-    $daily = loadWallpaper();
-    if ($daily === null) {
-        throw new ApiError('当日壁纸尚未生成，请稍后再试', 422);
-    }
-
-    $profile = readProfileForUser($user);
-    $favorites = $profile['wallpaperFavorites'];
-
-    $exists = false;
-    foreach ($favorites as $favorite) {
-        if ($favorite['id'] === $daily['id']) {
-            $exists = true;
-            break;
-        }
-    }
-
-    if (!$exists) {
-        if (count($favorites) >= 30) {
-            throw new ApiError('收藏的壁纸已达上限', 422);
-        }
-        $record = $daily;
-        $record['addedAt'] = date('c');
-        array_unshift($favorites, $record);
-    }
-
-    $profile['wallpaperFavorites'] = normalizeWallpaperFavorites($favorites);
-    $profile['updatedAt'] = date('c');
-    writeJsonAtomic(userProfileFile($user), $profile);
-    return wallpaperFavoritesPayload($profile);
-}
-
-/** 取消收藏 */
-function unfavoriteWallpaper(array $body): array
-{
-    $user = requireLogin();
-    $id = isset($body['id']) ? trim((string) $body['id']) : '';
-    if ($id === '') {
-        throw new ApiError('缺少壁纸 ID', 422);
-    }
-
-    $profile = readProfileForUser($user);
-    $remaining = [];
-    $found = false;
-    foreach ($profile['wallpaperFavorites'] as $favorite) {
-        if ($favorite['id'] === $id) {
-            $found = true;
-            continue;
-        }
-        $remaining[] = $favorite;
-    }
-    if (!$found) {
-        throw new ApiError('未找到该收藏壁纸', 404);
-    }
-
-    $profile['wallpaperFavorites'] = normalizeWallpaperFavorites($remaining);
-    if ($profile['wallpaperSelected'] === $id) {
-        $profile['wallpaperSelected'] = '';
-    }
-    $profile['updatedAt'] = date('c');
-    writeJsonAtomic(userProfileFile($user), $profile);
-    return wallpaperFavoritesPayload($profile);
-}
-
-/** 选择使用收藏壁纸；id 为空表示恢复每日壁纸 */
+/** 选择历史壁纸；id 为空或 daily 表示恢复每日壁纸 */
 function selectWallpaper(array $body): array
 {
     $user = requireLogin();
@@ -2752,14 +2804,14 @@ function selectWallpaper(array $body): array
         $profile['wallpaperSelected'] = '';
     } else {
         $found = false;
-        foreach ($profile['wallpaperFavorites'] as $favorite) {
-            if ($favorite['id'] === $id) {
+        foreach (loadWallpaperHistory() as $item) {
+            if ($item['id'] === $id) {
                 $found = true;
                 break;
             }
         }
         if (!$found) {
-            throw new ApiError('未找到该收藏壁纸', 404);
+            throw new ApiError('未找到该历史壁纸', 404);
         }
         $profile['wallpaperSelected'] = $id;
     }
@@ -2767,7 +2819,7 @@ function selectWallpaper(array $body): array
     $profile['wallpaper'] = true; // 选择壁纸即启用壁纸主题
     $profile['updatedAt'] = date('c');
     writeJsonAtomic(userProfileFile($user), $profile);
-    return wallpaperFavoritesPayload($profile);
+    return wallpaperHistoryPayload($profile);
 }
 
 /* =============================================================

@@ -1787,6 +1787,89 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   line-height: 1.6;
   color: var(--ink-3);
 }
+
+/* 历史壁纸选择区 */
+.wallpaper-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 500;
+}
+.wallpaper-history {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.wallpaper-history-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  overflow: hidden;
+  text-align: left;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.wallpaper-history-item:hover { border-color: var(--primary); }
+.wallpaper-history-item.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.wallpaper-history-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background-color: var(--tint);
+  background-size: cover;
+  background-position: center;
+}
+.wallpaper-history-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  line-height: 1;
+}
+.wallpaper-history-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 9px 9px;
+}
+.wallpaper-history-date {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.wallpaper-history-title {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .wallpaper-preview-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2366,6 +2449,13 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
   background: var(--glass-bg);
   border-color: var(--glass-line);
 }
+[data-wallpaper="on"] .wallpaper-history-item {
+  background: var(--glass-bg);
+  border-color: var(--glass-line);
+}
+[data-wallpaper="on"] .wallpaper-history-head {
+  border-top-color: var(--glass-line);
+}
 
 [data-wallpaper="on"] .fortune-stage {
   background: rgba(255, 255, 255, 0.08);
@@ -2897,7 +2987,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           <div class="settings-card">
             <div class="settings-card-head">
               <div class="settings-card-title">背景</div>
-              <div class="settings-card-desc">使用必应每日壁纸，卡片会自动切换为毛玻璃效果。</div>
+              <div class="settings-card-desc">系统每天自动保存必应壁纸，可直接选择历史壁纸。</div>
             </div>
             <div class="switch-row" style="margin-top:0">
               <span class="switch-copy">
@@ -2914,10 +3004,11 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
                 <p class="wallpaper-preview-meta" id="wallpaperPreviewMeta">运行 wallpaper.php 后即可显示每日壁纸。</p>
               </div>
             </div>
-            <div class="wallpaper-preview-actions">
-              <button class="btn" type="button" id="favoriteWallpaperBtn">收藏当前壁纸</button>
-              <a class="btn" href="#" id="favoritesLink">查看收藏壁纸</a>
+            <div class="wallpaper-history-head">
+              <span>选择壁纸</span>
+              <span class="settings-meta" id="wallpaperHistoryMeta">—</span>
             </div>
+            <div class="wallpaper-history" id="wallpaperHistory"></div>
             <p class="settings-meta" id="wallpaperMeta" hidden></p>
           </div>
 
@@ -2969,10 +3060,13 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
           <div class="settings-card">
             <div class="settings-card-head">
               <div class="settings-card-title">当前版本</div>
-              <div class="settings-card-desc">V1.0.6</div>
+              <div class="settings-card-desc">V1.0.7</div>
             </div>
             <p class="settings-hint">当前运行提交：<code id="aboutCommit">—</code></p>
             <p class="settings-hint">更新日志：</p>
+            <p class="settings-hint">V1.0.7</p>
+            <p class="settings-hint">壁纸收藏改为历史壁纸选择，系统每天自动保存必应壁纸</p>
+            <p class="settings-hint">重做外观与显示页的壁纸选择，可直接点选任意历史壁纸</p>
             <p class="settings-hint">V1.0.6</p>
             <p class="settings-hint">修复了已知问题</p>
             <p class="settings-hint">V1.0.5</p>
@@ -3011,29 +3105,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
         </section>
 
       </div>
-    </div>
-  </div>
-</div>
-
-<!-- ========== 收藏的壁纸 ========== -->
-<div class="favorites-page" id="favoritesPage" role="dialog" aria-modal="true"
-     aria-labelledby="favoritesTitle" hidden>
-  <header class="settings-bar" style="padding-top:25px">
-    <button class="btn-icon" type="button" id="favoritesBack" aria-label="返回设置">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-           stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m15 18-6-6 6-6"></path>
-      </svg>
-    </button>
-    <h2 id="favoritesTitle">收藏的壁纸</h2>
-  </header>
-  <div class="favorites-scroll">
-    <div class="favorites-content">
-      <div class="favorites-toolbar">
-        <p id="favoritesMeta">选择一张收藏的壁纸使用，或恢复为每日壁纸。</p>
-        <button class="btn" type="button" id="useDailyWallpaperBtn">恢复每日壁纸</button>
-      </div>
-      <div class="favorites-grid" id="favoritesGrid"></div>
     </div>
   </div>
 </div>
@@ -3156,7 +3227,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       theme: DEFAULT_THEME,
       colorMode: DEFAULT_COLOR_MODE,
       wallpaper: false,
-      wallpaperFavorites: [],
       wallpaperSelected: '',
       showSeconds: false,
       poems: [],
@@ -3165,6 +3235,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       today: ''
     },
     wallpaper: null,                          // wallpaper.php 生成的每日壁纸与配色
+    wallpaperHistory: [],                     // 系统自动保存的历史壁纸
+    wallpaperDaily: null,                     // 当天壁纸（用于历史列表中的“每日”项）
     preview: null,                            // 节次轨道的预览状态 { rowIndex, start, end }
     railSegments: [],                         // 轨道当前的节次数据，供点击与进度更新使用
     eventTime: '',                            // 日程时间（自定义选择器维护）
@@ -3258,13 +3330,8 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     wallpaperThumb: document.getElementById('wallpaperThumb'),
     wallpaperPreviewScene: document.getElementById('wallpaperPreviewScene'),
     wallpaperPreviewMeta: document.getElementById('wallpaperPreviewMeta'),
-    favoriteWallpaperBtn: document.getElementById('favoriteWallpaperBtn'),
-    favoritesLink: document.getElementById('favoritesLink'),
-    favoritesPage: document.getElementById('favoritesPage'),
-    favoritesBack: document.getElementById('favoritesBack'),
-    favoritesGrid: document.getElementById('favoritesGrid'),
-    favoritesMeta: document.getElementById('favoritesMeta'),
-    useDailyWallpaperBtn: document.getElementById('useDailyWallpaperBtn'),
+    wallpaperHistory: document.getElementById('wallpaperHistory'),
+    wallpaperHistoryMeta: document.getElementById('wallpaperHistoryMeta'),
     settingsDataMeta: document.getElementById('settingsDataMeta'),
     settingsTabs: Array.prototype.slice.call(document.querySelectorAll('.settings-tab')),
     settingsPanels: Array.prototype.slice.call(document.querySelectorAll('[data-panel-view]')),
@@ -4632,7 +4699,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     renderHeroSubtitle();
     renderWallpaperMeta();
     renderWallpaperPreview();
-    renderFavoritesPage();
+    renderWallpaperHistory();
   }
 
   /** 在设置页显示当前壁纸的日期与标题 */
@@ -4664,14 +4731,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     return credit.charAt(0) === '©' ? credit : '© ' + credit;
   }
 
-  /** 当前壁纸是否已收藏 */
-  function isFavoriteWallpaper(id) {
-    if (!id) return false;
-    return state.profile.wallpaperFavorites.some(function (item) {
-      return item.id === id;
-    });
-  }
-
   /** 外观与显示页中的当前壁纸预览 */
   function renderWallpaperPreview() {
     if (!el.wallpaperPreviewScene) return;
@@ -4686,32 +4745,25 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     if (!data) {
       el.wallpaperPreviewScene.textContent = '尚未生成壁纸';
       el.wallpaperPreviewMeta.textContent = '运行 wallpaper.php 后即可显示每日壁纸。';
-      el.favoriteWallpaperBtn.textContent = '收藏当前壁纸';
-      el.favoriteWallpaperBtn.classList.remove('btn-primary');
-      el.favoriteWallpaperBtn.disabled = true;
       return;
     }
 
     const parts = wallpaperTextParts(data);
     el.wallpaperPreviewScene.textContent = parts.title || '必应每日壁纸';
     const bits = [];
-    if (state.profile.wallpaperSelected === data.id) bits.push('使用中的收藏壁纸');
+    bits.push(state.profile.wallpaperSelected === '' ? '每日壁纸' : '使用中的历史壁纸');
     if (parts.detail) bits.push(parts.detail);
     const credit = wallpaperCredit(parts.credit);
     if (credit) bits.push(credit);
     if (!state.profile.wallpaper) bits.push('壁纸已关闭');
     el.wallpaperPreviewMeta.textContent = bits.join(' · ') || (data.date || '每日壁纸');
-
-    const favorite = isFavoriteWallpaper(data.id);
-    el.favoriteWallpaperBtn.textContent = favorite ? '取消收藏当前壁纸' : '收藏当前壁纸';
-    el.favoriteWallpaperBtn.classList.toggle('btn-primary', favorite);
-    el.favoriteWallpaperBtn.disabled = false;
   }
 
-  /** 应用收藏 / 选择壁纸接口的返回数据 */
-  function applyFavoritesPayload(payload) {
+  /** 应用历史壁纸与选择结果 */
+  function applyWallpaperPayload(payload) {
     if (!payload) return;
-    state.profile.wallpaperFavorites = Array.isArray(payload.favorites) ? payload.favorites : [];
+    state.wallpaperHistory = Array.isArray(payload.history) ? payload.history : [];
+    state.wallpaperDaily = payload.daily || null;
     state.profile.wallpaperSelected = typeof payload.selected === 'string' ? payload.selected : '';
     if (typeof payload.wallpaper === 'boolean') {
       state.profile.wallpaper = payload.wallpaper;
@@ -4721,158 +4773,116 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     applyWallpaperVisual();
   }
 
-  /** 收藏或取消收藏当前壁纸 */
-  async function handleFavoriteToggle() {
-    const data = state.wallpaper;
-    if (!data) {
-      showToast('当前没有可收藏的壁纸', 'error');
-      return;
+  /** 历史壁纸选择卡片 */
+  function buildWallpaperHistoryCard(item, id, isDaily, selected) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'wallpaper-history-item'
+      + (isDaily ? ' is-daily' : '')
+      + (selected ? ' is-selected' : '');
+    button.dataset.wallpaperId = isDaily ? 'daily' : id;
+    button.setAttribute('aria-pressed', String(selected));
+
+    const thumb = document.createElement('span');
+    thumb.className = 'wallpaper-history-thumb';
+    if (item && item.url) thumb.style.backgroundImage = cssImageUrl(item.url);
+    if (selected) {
+      const check = document.createElement('span');
+      check.className = 'wallpaper-history-check';
+      check.textContent = '✓';
+      check.setAttribute('aria-hidden', 'true');
+      thumb.appendChild(check);
     }
 
-    const wasFavorite = isFavoriteWallpaper(data.id);
-    el.favoriteWallpaperBtn.disabled = true;
-    try {
-      const payload = wasFavorite
-        ? await apiRequest('unfavoriteWallpaper', { method: 'POST', body: { id: data.id } })
-        : await apiRequest('favoriteWallpaper', { method: 'POST' });
-      applyFavoritesPayload(payload);
-      showToast(wasFavorite ? '已取消收藏' : '已收藏当前壁纸');
-    } catch (error) {
-      showToast(error.message, 'error');
-    } finally {
-      renderWallpaperPreview();
-    }
+    const body = document.createElement('span');
+    body.className = 'wallpaper-history-body';
+
+    const date = document.createElement('span');
+    date.className = 'wallpaper-history-date';
+    date.textContent = isDaily ? '每日自动更新' : (item.date || '历史壁纸');
+
+    const title = document.createElement('span');
+    title.className = 'wallpaper-history-title';
+    const parts = item ? wallpaperTextParts(item) : { title: '' };
+    title.textContent = isDaily
+      ? (parts.title || '每日壁纸')
+      : (parts.title || '必应壁纸');
+
+    body.append(date, title);
+    button.append(thumb, body);
+    return button;
   }
 
-  /** 收藏的壁纸页 */
-  function openFavoritesPage() {
-    renderFavoritesPage();
-    el.favoritesPage.hidden = false;
-    requestAnimationFrame(function () {
-      el.favoritesPage.classList.add('is-open');
-    });
-    el.favoritesBack.focus();
-  }
+  /** 渲染历史壁纸选择区 */
+  function renderWallpaperHistory() {
+    if (!el.wallpaperHistory) return;
 
-  function closeFavoritesPage() {
-    if (el.favoritesPage.hidden) return;
-    el.favoritesPage.classList.remove('is-open');
-    setTimeout(function () {
-      if (!el.favoritesPage.classList.contains('is-open')) el.favoritesPage.hidden = true;
-    }, 340);
-    el.favoritesLink.focus();
-  }
-
-  function renderFavoritesPage() {
-    if (!el.favoritesGrid) return;
-
-    const favorites = state.profile.wallpaperFavorites;
     const selected = state.profile.wallpaperSelected;
-    el.favoritesMeta.textContent = favorites.length
-      ? '共 ' + favorites.length + ' 张收藏。选择后会自动开启壁纸主题。'
-      : '还没有收藏的壁纸。可在「外观与显示 → 背景」中收藏当前壁纸。';
-    el.useDailyWallpaperBtn.disabled = selected === '';
+    const daily = state.wallpaperDaily || state.wallpaper;
+    el.wallpaperHistory.replaceChildren();
 
-    el.favoritesGrid.replaceChildren();
-    if (!favorites.length) {
-      const empty = document.createElement('div');
-      empty.className = 'favorites-empty';
-      empty.textContent = '收藏的壁纸会显示在这里，可随时切换使用或取消收藏。';
-      el.favoritesGrid.appendChild(empty);
-      return;
+    if (daily) {
+      el.wallpaperHistory.appendChild(
+        buildWallpaperHistoryCard(daily, '', true, selected === '')
+      );
     }
 
-    favorites.forEach(function (item) {
-      const card = document.createElement('article');
-      card.className = 'favorite-card' + (item.id === selected ? ' is-selected' : '');
-
-      const parts = wallpaperTextParts(item);
-
-      const thumb = document.createElement('div');
-      thumb.className = 'favorite-thumb';
-      thumb.style.backgroundImage = cssImageUrl(item.url);
-      thumb.setAttribute('role', 'img');
-      thumb.setAttribute('aria-label', parts.title || '收藏的壁纸');
-
-      const body = document.createElement('div');
-      body.className = 'favorite-body';
-
-      const scene = document.createElement('p');
-      scene.className = 'favorite-scene';
-      scene.textContent = parts.title || '必应壁纸';
-
-      const meta = document.createElement('p');
-      meta.className = 'favorite-meta';
-      meta.textContent = [
-        item.date,
-        parts.detail,
-        wallpaperCredit(parts.credit)
-      ]
-        .filter(function (part) { return part; })
-        .join(' · ');
-
-      const actions = document.createElement('div');
-      actions.className = 'favorite-actions';
-
-      const use = document.createElement('button');
-      use.type = 'button';
-      use.className = 'btn' + (item.id === selected ? '' : ' btn-primary');
-      use.dataset.action = 'use';
-      use.dataset.id = item.id;
-      use.textContent = item.id === selected ? '使用中' : '使用';
-      use.disabled = item.id === selected;
-
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'btn';
-      remove.dataset.action = 'remove';
-      remove.dataset.id = item.id;
-      remove.textContent = '取消收藏';
-
-      actions.append(use, remove);
-      body.append(scene, meta, actions);
-      card.append(thumb, body);
-      el.favoritesGrid.appendChild(card);
+    state.wallpaperHistory.forEach(function (item) {
+      el.wallpaperHistory.appendChild(
+        buildWallpaperHistoryCard(item, item.id, false, selected === item.id)
+      );
     });
+
+    if (!el.wallpaperHistory.children.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty-text';
+      empty.textContent = '暂无壁纸，请先运行 wallpaper.php';
+      el.wallpaperHistory.appendChild(empty);
+    }
+
+    if (el.wallpaperHistoryMeta) {
+      el.wallpaperHistoryMeta.textContent = state.wallpaperHistory.length
+        ? '已保存 ' + state.wallpaperHistory.length + ' 张'
+        : '暂无历史';
+    }
   }
 
-  async function useFavoriteWallpaper(id) {
+  /** 选择历史壁纸或恢复每日壁纸 */
+  async function selectHistoryWallpaper(id) {
     try {
-      const payload = await apiRequest('selectWallpaper', { method: 'POST', body: { id: id } });
-      applyFavoritesPayload(payload);
-      showToast('已切换壁纸');
+      const payload = await apiRequest('selectWallpaper', {
+        method: 'POST',
+        body: { id: id === 'daily' ? '' : id }
+      });
+      applyWallpaperPayload(payload);
+      showToast(id === 'daily' ? '已恢复每日壁纸' : '已切换壁纸');
     } catch (error) {
       showToast(error.message, 'error');
     }
   }
 
-  async function restoreDailyWallpaper() {
-    try {
-      const payload = await apiRequest('selectWallpaper', { method: 'POST', body: { id: 'daily' } });
-      applyFavoritesPayload(payload);
-      showToast('已恢复每日壁纸');
-    } catch (error) {
-      showToast(error.message, 'error');
-    }
-  }
-
-  async function removeFavoriteWallpaper(id) {
-    const confirmed = await askConfirm('取消收藏', '确定取消收藏这张壁纸？', '取消收藏');
-    if (!confirmed) return;
-    try {
-      const payload = await apiRequest('unfavoriteWallpaper', { method: 'POST', body: { id: id } });
-      applyFavoritesPayload(payload);
-      showToast('已取消收藏');
-    } catch (error) {
-      showToast(error.message, 'error');
-    }
-  }
-
-  /** 读取 wallpaper.json；silent 为 true 时不弹提示（例如页面初始化） */
+  /** 读取当前壁纸与历史壁纸；silent 为 true 时不弹提示（例如页面初始化） */
   async function loadWallpaper(silent) {
     try {
-      const data = await apiRequest('getWallpaper');
+      const results = await Promise.all([
+        apiRequest('getWallpaper'),
+        apiRequest('getWallpaperHistory').catch(function () { return null; })
+      ]);
+      const data = results[0];
+      const history = results[1];
+
       state.wallpaper = (data && data.url) ? data : null;
+      if (history) {
+        state.wallpaperHistory = Array.isArray(history.history) ? history.history : [];
+        state.wallpaperDaily = history.daily || null;
+        state.profile.wallpaperSelected = typeof history.selected === 'string'
+          ? history.selected
+          : '';
+        if (typeof history.wallpaper === 'boolean') {
+          state.profile.wallpaper = history.wallpaper;
+        }
+        if (history.current) state.wallpaper = history.current;
+      }
     } catch (error) {
       state.wallpaper = null;
       if (!silent) showToast(error.message, 'error');
@@ -4963,27 +4973,7 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     const wallpaper = source.wallpaper === true;
     const showSeconds = source.showSeconds === true;
 
-    const wallpaperFavorites = Array.isArray(source.wallpaperFavorites)
-      ? source.wallpaperFavorites.filter(function (item) {
-          return item && typeof item.id === 'string' && typeof item.url === 'string';
-        }).map(function (item) {
-          return {
-            id: item.id,
-            date: typeof item.date === 'string' ? item.date : '',
-            url: item.url,
-            title: typeof item.title === 'string' ? item.title : '',
-            copyright: typeof item.copyright === 'string' ? item.copyright : '',
-            scene: typeof item.scene === 'string' ? item.scene : '',
-            location: typeof item.location === 'string' ? item.location : '',
-            credit: typeof item.credit === 'string' ? item.credit : '',
-            colors: (item.colors && typeof item.colors === 'object') ? item.colors : null,
-            addedAt: typeof item.addedAt === 'string' ? item.addedAt : ''
-          };
-        })
-      : [];
-
-    const wallpaperSelected = (typeof source.wallpaperSelected === 'string' &&
-      wallpaperFavorites.some(function (item) { return item.id === source.wallpaperSelected; }))
+    const wallpaperSelected = (typeof source.wallpaperSelected === 'string')
       ? source.wallpaperSelected
       : '';
 
@@ -5010,7 +5000,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       theme: theme,
       colorMode: colorMode,
       wallpaper: wallpaper,
-      wallpaperFavorites: wallpaperFavorites,
       wallpaperSelected: wallpaperSelected,
       showSeconds: showSeconds,
       poems: poems,
@@ -5792,21 +5781,10 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
     // 设置页：入口、返回与分类切换
     el.settingsBtn.addEventListener('click', openSettings);
     el.settingsBack.addEventListener('click', closeSettings);
-    el.favoriteWallpaperBtn.addEventListener('click', handleFavoriteToggle);
-    el.favoritesLink.addEventListener('click', function (event) {
-      event.preventDefault();
-      openFavoritesPage();
-    });
-    el.favoritesBack.addEventListener('click', closeFavoritesPage);
-    el.useDailyWallpaperBtn.addEventListener('click', restoreDailyWallpaper);
-    el.favoritesGrid.addEventListener('click', function (event) {
-      const button = event.target.closest('[data-action]');
+    el.wallpaperHistory.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-wallpaper-id]');
       if (!button) return;
-      if (button.dataset.action === 'use') {
-        useFavoriteWallpaper(button.dataset.id);
-      } else if (button.dataset.action === 'remove') {
-        removeFavoriteWallpaper(button.dataset.id);
-      }
+      selectHistoryWallpaper(button.dataset.wallpaperId || 'daily');
     });
     el.settingsTabs.forEach(function (tab) {
       tab.addEventListener('click', function () { showSettingsPanel(tab.dataset.panel); });
@@ -5863,7 +5841,6 @@ td.is-live .cell-sub { color: var(--on-primary-container); opacity: 0.72; }
       if (event.key !== 'Escape') return;
       if (!el.confirmBackdrop.hidden) { resolveConfirm(false); return; }
       if (!el.timeBackdrop.hidden) { closeTimePicker(); return; }
-      if (!el.favoritesPage.hidden) { closeFavoritesPage(); return; }
       if (!el.settingsPage.hidden) { closeSettings(); return; }
       closeSheet();
     });

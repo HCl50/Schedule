@@ -20,6 +20,10 @@ declare(strict_types=1);
 
 /** 壁纸数据文件路径 */
 const WALLPAPER_FILE = __DIR__ . '/wallpaper.json';
+/** 历史壁纸归档文件 */
+const WALLPAPER_HISTORY_FILE = __DIR__ . '/wallpaper_history.json';
+/** 历史壁纸最多保留数量 */
+const WALLPAPER_HISTORY_LIMIT = 90;
 /** 必应每日壁纸接口 */
 const BING_ENDPOINT = 'https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN';
 /** 必应图片域名，用于拼接相对 URL */
@@ -46,6 +50,7 @@ function wallpaperMain(): void
         $existing = readExistingWallpaper();
         $today = date('Y-m-d');
         if ($existing !== null && isset($existing['date']) && $existing['date'] === $today) {
+            appendWallpaperHistory($existing);
             $json = json_encode(
                 ['ok' => true, 'skipped' => true, 'data' => $existing],
                 JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
@@ -77,6 +82,7 @@ function wallpaperMain(): void
         ];
 
         writeJsonAtomic(WALLPAPER_FILE, $data);
+        appendWallpaperHistory($data);
 
         $json = json_encode(
             ['ok' => true, 'skipped' => false, 'data' => $data],
@@ -116,6 +122,78 @@ function readExistingWallpaper(): ?array
         return null;
     }
     return $data;
+}
+
+/** 记录 ID：优先日期，否则 URL 摘要 */
+function wallpaperHistoryId(array $item): string
+{
+    $id = (isset($item['id']) && is_string($item['id'])) ? trim($item['id']) : '';
+    if ($id !== '') {
+        return $id;
+    }
+    $date = (isset($item['date']) && is_string($item['date'])) ? trim($item['date']) : '';
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return $date;
+    }
+    $url = (isset($item['url']) && is_string($item['url'])) ? $item['url'] : '';
+    return $url !== '' ? 'wp-' . substr(sha1($url), 0, 12) : '';
+}
+
+/** 把当天壁纸追加到历史归档（同 ID 已存在时跳过） */
+function appendWallpaperHistory(array $data): void
+{
+    $url = (isset($data['url']) && is_string($data['url'])) ? trim($data['url']) : '';
+    if ($url === '') {
+        return;
+    }
+
+    $id = wallpaperHistoryId($data);
+    if ($id === '') {
+        return;
+    }
+
+    $items = [];
+    if (is_file(WALLPAPER_HISTORY_FILE)) {
+        $raw = @file_get_contents(WALLPAPER_HISTORY_FILE);
+        $history = ($raw === false) ? null : json_decode($raw, true);
+        if (is_array($history) && isset($history['items']) && is_array($history['items'])) {
+            $items = $history['items'];
+        }
+    }
+
+    foreach ($items as $item) {
+        if (is_array($item) && wallpaperHistoryId($item) === $id) {
+            return;
+        }
+    }
+
+    $record = [
+        'id' => $id,
+        'version' => 1,
+        'date' => (isset($data['date']) && is_string($data['date'])) ? trim($data['date']) : '',
+        'url' => $url,
+        'title' => (isset($data['title']) && is_string($data['title'])) ? trim($data['title']) : '',
+        'copyright' => (isset($data['copyright']) && is_string($data['copyright']))
+            ? trim($data['copyright'])
+            : '',
+        'colors' => (isset($data['colors']) && is_array($data['colors'])) ? $data['colors'] : [],
+        'addedAt' => date('c'),
+        'updatedAt' => date('c'),
+    ];
+    $items[] = $record;
+
+    usort($items, function ($a, $b): int {
+        $keyA = (is_array($a) && isset($a['date']) && is_string($a['date'])) ? $a['date'] : '';
+        $keyB = (is_array($b) && isset($b['date']) && is_string($b['date'])) ? $b['date'] : '';
+        return strcmp($keyB, $keyA);
+    });
+    $items = array_slice($items, 0, WALLPAPER_HISTORY_LIMIT);
+
+    writeJsonAtomic(WALLPAPER_HISTORY_FILE, [
+        'version' => 1,
+        'updatedAt' => date('c'),
+        'items' => $items,
+    ]);
 }
 
 /**

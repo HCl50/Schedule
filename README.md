@@ -1,5 +1,5 @@
 # 📚 Schedule
-当前版本：V1.0.6
+当前版本：V1.0.7
 
 一个轻量的个人信息聚合平台：**原生前端 + PHP 单入口 API**，无需框架、无需数据库。
 支持注册登录，每个账号的课程、日程、待办与偏好独立存放在服务端 JSON 中，互不干扰；新账号会自动复制当前课程表作为默认课程安排。
@@ -25,7 +25,7 @@
 - **月历与日程**：切换月份、点选日期添加日程，支持自定义时间选择器与删除确认
 - **主题系统**：6 套配色（墨绿 / 靛蓝 / 紫罗兰 / 赭橙 / 青瓷 / 石墨），每套均提供深色版本；支持始终浅色 / 始终深色 / 跟随系统
 - **必应每日壁纸**：新账号默认开启，壁纸固定为整页背景、不随页面滚动；开启后卡片切换为毛玻璃，并由 PHP GD 从壁纸中提取莫奈配色自动生成强调色
-- **壁纸收藏**：在外观与显示中收藏当前壁纸，可从「收藏的壁纸」页切换使用或取消收藏；壁纸描述会拆分场景、地点与署名展示
+- **历史壁纸**：系统每天自动保存必应壁纸，可在「外观与显示」中直接点选任意历史壁纸或恢复每日壁纸；壁纸描述会拆分场景、地点与署名展示
 - **显示秒钟**：可在「外观」中开启，主进度条上方的时间将精确到秒
 - **问候语与每日诗句**：按时间段显示「上午好，xxx」，用户名可在设置中修改；首屏问候语与诗句在上方留白区域居中，下方随机诗句每 24 小时更新一次，诗句库仅由管理员在后台维护；壁纸模式下副标题改为显示壁纸图片描述
 - **CSV 导入**：在设置中导入课程表，仅覆盖课程，日程与待办保留
@@ -50,8 +50,9 @@ schedule/
 ├── data/              # 每个用户独立的数据目录（自动生成并禁止直接访问）
 │   └── {userId}/
 │       ├── schedule.json   # 该用户的课程 / 日程 / 待办
-│       └── profile.json    # 显示名 / 配色 / 诗句 / 壁纸收藏 / 每日签文 / 显示选项
+│       └── profile.json    # 显示名 / 配色 / 诗句 / 壁纸选择 / 每日签文 / 显示选项
 ├── wallpaper.json     # 必应壁纸 URL 与配色方案（运行 wallpaper.php 后生成）
+├── wallpaper_history.json # 自动归档的历史壁纸（最多 90 天）
 ├── .htaccess          # 拒绝 Apache 直接访问上述 JSON
 └── README.md
 ```
@@ -63,18 +64,18 @@ schedule/
 ### 环境要求
 
 - PHP **7.4+**，需要 **GD** 扩展（用于壁纸莫奈取色）
-- 目录对 PHP 进程可写（需要写入 `users.json`、`data/`、`wallpaper.json`）
+- 目录对 PHP 进程可写（需要写入 `users.json`、`data/`、`wallpaper.json`、`wallpaper_history.json`）
 - 现代浏览器（Chrome / Edge / Safari / Firefox）
 
 ### 部署
 
 1. 将整个目录放到站点根目录
 2. 给 PHP 进程授予目录写权限
-3. Apache 会自动使用 `.htaccess` 拦截对 `schedule.json`、`user.json`、`users.json`、`wallpaper.json`、`poems.json` 及 `data/` 目录的直接访问
+3. Apache 会自动使用 `.htaccess` 拦截对 `schedule.json`、`user.json`、`users.json`、`wallpaper.json`、`wallpaper_history.json`、`poems.json` 及 `data/` 目录的直接访问
 4. Nginx 需自行添加规则：
 
 ```nginx
-location ~ ^/(schedule|user|users|wallpaper|poems)\.json$ {
+location ~ ^/(schedule|user|users|wallpaper|wallpaper_history|poems)\.json$ {
     deny all;
 }
 location ^~ /data/ {
@@ -84,7 +85,7 @@ location ^~ /data/ {
 
 5. 首次运行会自动创建 `users.json` 与默认管理员账号：**admin / admin123**，请登录后立即在「账户与安全」中修改密码
 6. 若需要使用必应每日壁纸，运行 `php wallpaper.php` 或直接访问 `wallpaper.php` 生成 `wallpaper.json`
-7. `wallpaper.php` 会先检查 `wallpaper.json` 中是否已有当天数据：已有则直接跳过，没有才请求必应，因此可以安全地配置为每日定时任务或直接通过 URL 触发
+7. `wallpaper.php` 会先检查 `wallpaper.json` 中是否已有当天数据：已有则直接跳过，没有才请求必应；每次生成都会把当天壁纸追加到 `wallpaper_history.json`，因此可以安全地配置为每日定时任务或直接通过 URL 触发
 7. 通行密钥依赖 WebAuthn，需要 **HTTPS** 环境（`localhost` 调试除外）；添加后可在登录页使用 Apple 通行密钥登录
 
 ---
@@ -115,7 +116,7 @@ location ^~ /data/ {
 ```
 
 - 只记录图片 URL 与配色，不在本地保存图片
-- 每个用户选择的收藏壁纸保存在 `data/{userId}/profile.json` 的 `wallpaperSelected` 字段，`getWallpaper` 会优先返回该收藏
+- 每个用户选择的历史壁纸保存在 `data/{userId}/profile.json` 的 `wallpaperSelected` 字段，`getWallpaper` 会优先返回该壁纸
 - 登录页同样使用必应壁纸主题：左侧为表单卡片，右侧居中显示拆分后的壁纸场景、地点与署名
 - 可直接通过 URL 触发，无需 token；当天已有数据时会返回 `skipped: true` 并跳过网络请求
 
@@ -186,7 +187,7 @@ location ^~ /data/ {
 { "subject": "晚自习", "teacher": "何杨", "note": "第一节晚自习" }
 ```
 
-**`profile.json`**：该用户的显示名、配色、壁纸收藏、每日签文与显示选项。当前诗句记录保存在 `poem` 中，诗句库则统一来自 `poems.json`。
+**`profile.json`**：该用户的显示名、配色、壁纸选择、每日签文与显示选项。当前诗句记录保存在 `poem` 中，诗句库则统一来自 `poems.json`。
 
 ```json
 {
@@ -194,7 +195,6 @@ location ^~ /data/ {
   "theme": "moss",
   "colorMode": "system",
   "wallpaper": true,
-  "wallpaperFavorites": [],
   "wallpaperSelected": "",
   "showSeconds": false,
   "poem": { "date": "2026-12-01", "text": "空山新雨后，天气晚来秋。" },
@@ -231,11 +231,9 @@ location ^~ /data/ {
 | `deleteTodo` | POST | 删除待办 `{ id }` |
 | `getProfile` | GET | 读取当前用户信息 |
 | `saveProfile` | POST | 增量更新 `{ name?, theme?, colorMode?, wallpaper?, showSeconds?, poem? }`；诗句库不可通过此接口修改 |
-| `getWallpaper` | GET | 读取当前壁纸（已选择收藏时返回该收藏，否则返回每日壁纸；公开） |
-| `getFavorites` | GET | 读取当前账号的收藏壁纸与使用状态 |
-| `favoriteWallpaper` | POST | 收藏当天壁纸 |
-| `unfavoriteWallpaper` | POST | 取消收藏 `{ id }` |
-| `selectWallpaper` | POST | 使用收藏壁纸 `{ id }`；`id` 为 `daily` 时恢复每日壁纸 |
+| `getWallpaper` | GET | 读取当前壁纸（已选择历史壁纸时返回该壁纸，否则返回每日壁纸；公开） |
+| `getWallpaperHistory` | GET | 读取历史壁纸列表、每日壁纸与当前选择 |
+| `selectWallpaper` | POST | 选择历史壁纸 `{ id }`；`id` 为 `daily` 或空时恢复每日壁纸 |
 | `drawFortune` | POST | 抽取当日签文；同一天重复调用返回已有结果，概率与结果均由服务端决定 |
 | `adminOverview` | GET | 管理后台数据概览与用户列表（仅管理员） |
 | `adminGetPoems` | GET | 读取全局诗句库（仅管理员） |
@@ -270,7 +268,7 @@ location ^~ /data/ {
 | 👤 用户 | 修改显示名，保存后问候语立即更新 |
 | 🔐 账户与安全 | 查看当前账号与角色、修改密码、添加 / 删除 Apple 通行密钥、退出登录；管理员可进入后台 |
 | 🎨 外观与显示 | 明暗模式（始终浅色 / 始终深色 / 跟随系统）+ 6 套配色 |
-| 🖼️ 背景 | 开启必应每日壁纸、查看当前壁纸、收藏当前壁纸、进入「收藏的壁纸」页 |
+| 🖼️ 背景 | 开启必应每日壁纸、查看当前壁纸、直接点选任意历史壁纸或恢复每日壁纸 |
 | ⏱️ 时间显示 | 开启显示秒钟，主进度条上方时间精确到秒 |
 | 📊 课程数据 | 导入 CSV，查看当前时段与天数 |
 
