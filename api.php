@@ -2632,9 +2632,17 @@ function persistWallpaperHistory(array $items): void
     if ($lock !== false) {
         @flock($lock, LOCK_EX);
     }
+    // 保留一次性日期修正标记，避免修正脚本被误重复执行
+    $dateOffsetFixed = false;
+    if (is_file(WALLPAPER_HISTORY_FILE)) {
+        $raw = @file_get_contents(WALLPAPER_HISTORY_FILE);
+        $existing = ($raw === false) ? null : json_decode($raw, true);
+        $dateOffsetFixed = is_array($existing) && !empty($existing['dateOffsetFixed']);
+    }
     writeJsonAtomic(WALLPAPER_HISTORY_FILE, [
         'version' => 1,
         'updatedAt' => date('c'),
+        'dateOffsetFixed' => $dateOffsetFixed,
         'items' => $items,
     ]);
     if ($lock !== false) {
