@@ -18,6 +18,9 @@
 
 declare(strict_types=1);
 
+// 统一使用本地时区，避免 PHP 默认 UTC 时 00:01 抓取仍按前一天计算日期
+date_default_timezone_set('Asia/Shanghai');
+
 /** 壁纸数据文件路径 */
 const WALLPAPER_FILE = __DIR__ . '/wallpaper.json';
 /** 历史壁纸归档文件 */
@@ -153,11 +156,16 @@ function appendWallpaperHistory(array $data): void
     }
 
     $items = [];
+    $dateOffsetFixed = false;
     if (is_file(WALLPAPER_HISTORY_FILE)) {
         $raw = @file_get_contents(WALLPAPER_HISTORY_FILE);
         $history = ($raw === false) ? null : json_decode($raw, true);
-        if (is_array($history) && isset($history['items']) && is_array($history['items'])) {
-            $items = $history['items'];
+        if (is_array($history)) {
+            if (isset($history['items']) && is_array($history['items'])) {
+                $items = $history['items'];
+            }
+            // 保留一次性日期修正标记，避免修正脚本被误重复执行
+            $dateOffsetFixed = !empty($history['dateOffsetFixed']);
         }
     }
 
@@ -192,6 +200,7 @@ function appendWallpaperHistory(array $data): void
     writeJsonAtomic(WALLPAPER_HISTORY_FILE, [
         'version' => 1,
         'updatedAt' => date('c'),
+        'dateOffsetFixed' => $dateOffsetFixed,
         'items' => $items,
     ]);
 }
@@ -217,9 +226,9 @@ function fetchBingWallpaper(): array
         $url = BING_HOST . ($url[0] === '/' ? '' : '/') . $url;
     }
 
-    $date = isset($image['startdate']) && is_string($image['startdate'])
-        ? buildDate($image['startdate'])
-        : date('Y-m-d');
+    // 必应的 startdate 反映的是图片发布日，凌晨抓取时通常还是前一天，
+    // 这里统一使用本地抓取日期，确保壁纸日期与当天一致
+    $date = date('Y-m-d');
 
     return [
         'url' => $url,
